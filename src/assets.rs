@@ -1,0 +1,185 @@
+use eframe::egui;
+use image::{ImageFormat, ImageReader, Limits};
+use mail_parser::{MessageParser, MimeHeaders};
+use std::io::Cursor;
+
+const MAX_BYTES: usize = 10 * 1024 * 1024;
+const MAX_PIXELS: u64 = 4_194_304;
+
+struct Asset {
+    label: String,
+    bytes: Vec<u8>,
+    format: ImageFormat,
+}
+
+fn collect(raw: &[u8]) -> Vec<Asset> {
+    let mut assets = Vec::new();
+    if raw.len() > MAX_BYTES {
+        return assets;
+    }
+    let Some(mail) = MessageParser::default().parse(raw) else {
+        return assets;
+    };
+    let mut remaining = MAX_BYTES;
+    for (index, part) in mail.parts.iter().take(128).enumerate() {
+        let Some(cid) = part.content_id() else {
+            continue;
+        };
+        let cid = cid.trim().trim_matches(['<', '>']);
+        if cid.is_empty()
+            || cid.len() > 512
+            || cid.chars().any(char::is_control)
+            || part.is_encoding_problem
+            || part.contents().len() > remaining
+        {
+            continue;
+        }
+        let Some(ct) = part.content_type() else {
+            continue;
+        };
+        if !ct.c_type.eq_ignore_ascii_case("image") {
+            continue;
+        }
+        let format = match ct
+            .c_subtype
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "png" => ImageFormat::Png,
+            "jpeg" => ImageFormat::Jpeg,
+            _ => continue,
+        };
+        remaining -= part.contents().len();
+        assets.push(Asset {
+            label: format!("#{}  cid:{cid}", index + 1),
+            bytes: part.contents().to_vec(),
+            format,
+        });
+    }
+    assets
+}
+
+fn decode(asset: &Asset) -> Result<egui::ColorImage, &'static str> {
+    let invalid = "Invalid image or decoder memory limit exceeded.";
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    let reader = || {
+        let mut reader = ImageReader::with_format(Cursor::new(&asset.bytes), asset.format);
+        reader.limits(limits.clone());
+        reader
+    };
+    let (w, h) = reader().into_dimensions().map_err(|_| invalid)?;
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err("Preview limited to 4 megapixels and 4096 pixels per side.");
+    }
+    let rgba = reader().decode().map_err(|_| invalid)?.into_rgba8();
+    Ok(egui::ColorImage::from_rgba_unmultiplied(
+        [w as usize, h as usize],
+        rgba.as_raw(),
+    ))
+}
+
+#[derive(Default)]
+pub struct Assets {
+    items: Option<Vec<Asset>>,
+    selected: usize,
+    preview: Option<Result<egui::TextureHandle, &'static str>>,
+    zoom: Option<f32>,
+}
+
+impl Assets {
+    pub fn ui(&mut self, ui: &mut egui::Ui, raw: &[u8]) {
+        let items = self.items.get_or_insert_with(|| collect(raw));
+        if items.is_empty() {
+            ui.weak("No embedded PNG or JPEG images with a Content-ID.");
+            return;
+        }
+        let previous = self.selected;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("Image {} of {}", self.selected + 1, items.len()));
+            egui::ComboBox::from_id_salt("cid_images")
+                .width(ui.available_width().clamp(100.0, 360.0))
+                .truncate()
+                .show_index(ui, &mut self.selected, items.len(), |i| &items[i].label);
+        });
+        if previous != self.selected {
+            self.preview = None;
+            self.zoom = None;
+        }
+        let asset = &items[self.selected];
+        let preview = self.preview.get_or_insert_with(|| {
+            decode(asset).map(|pixels| {
+                ui.ctx()
+                    .load_texture("Embedded image", pixels, egui::TextureOptions::LINEAR)
+            })
+        });
+        match preview {
+            Err(error) => {
+                ui.label(*error);
+            }
+            Ok(texture) => {
+                let size = texture.size_vec2();
+                let fit = (ui.available_width() / size.x).clamp(0.01, 1.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{} × {} px", size.x, size.y));
+                    if ui
+                        .selectable_label(self.zoom.is_none(), "Fit width")
+                        .clicked()
+                    {
+                        self.zoom = None;
+                    }
+                    if ui.button("100%").clicked() {
+                        self.zoom = Some(1.0);
+                    }
+                    let mut zoom = self.zoom.unwrap_or(fit);
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut zoom, 0.01..=4.0)
+                                .logarithmic(true)
+                                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                        )
+                        .changed()
+                    {
+                        self.zoom = Some(zoom);
+                    }
+                });
+                egui::ScrollArea::both()
+                    .id_salt(("cid_preview", self.selected))
+                    .max_height(560.0)
+                    .show(ui, |ui| {
+                        ui.image((texture.id(), size * self.zoom.unwrap_or(fit)));
+                    });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_cid_and_supported_type() {
+        assert!(collect(b"Content-Type: image/png\r\n\r\nx").is_empty());
+        assert!(collect(b"Content-Type: image/svg+xml\r\nContent-ID: <a>\r\n\r\nx").is_empty());
+        let items =
+            collect(b"Content-Type: image/jpeg\r\nContent-ID: <a>\r\n\r\nhttps://example.invalid/");
+        assert_eq!(items.len(), 1);
+        assert!(decode(&items[0]).is_err());
+    }
+
+    #[test]
+    fn decodes_inline_png() {
+        let mut raw = b"Content-Type: image/png\r\nContent-ID: <pixel>\r\n\r\n".to_vec();
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(2, 3)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        raw.extend(png.into_inner());
+        assert_eq!(decode(&collect(&raw)[0]).unwrap().size, [2, 3]);
+    }
+}

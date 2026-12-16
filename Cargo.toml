@@ -1,0 +1,15 @@
+[package]
+name = "maildeck"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+eframe = {version="0.33",default-features=false,features=["default_fonts","glow","accesskit"]}
+rfd = "0.15"
+mail-parser = "0.11"
+sha2 = "0.10"
+image = {version="0.25",default-features=false,features=["png","jpeg"]}
+html5gum = "0.9"
+similar = "2"
+serde_json = "1"
