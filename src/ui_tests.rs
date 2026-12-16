@@ -1,0 +1,92 @@
+use super::*;
+
+fn frame(app: &mut App, ctx: &Context, events: Vec<Event>, size: Vec2) {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        events,
+        ..Default::default()
+    };
+    let output = ctx.run(input, |ctx| {
+        app.shell(ctx);
+        app.panels(ctx);
+    });
+    assert!(!output.shapes.is_empty());
+}
+
+fn click(app: &mut App, ctx: &Context, at: Pos2) {
+    let size = vec2(1660., 960.);
+    frame(app, ctx, vec![Event::PointerMoved(at)], size);
+    for pressed in [true, false] {
+        frame(
+            app,
+            ctx,
+            vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+            size,
+        );
+    }
+}
+
+#[test]
+fn click_to_inspect_and_review() {
+    let ctx = Context::default();
+    fonts(&ctx);
+    ctx.set_style(design::style(true));
+    let mut app = App {
+        prefs: Prefs::default(),
+        ..Default::default()
+    };
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![], vec2(1660., 960.));
+    }
+    click(&mut app, &ctx, pos2(325., 315.));
+    assert_eq!(app.jump, Some(9));
+    assert_eq!(app.detail, 1);
+    app.detail = 0;
+    frame(&mut app, &ctx, vec![], vec2(1660., 960.));
+    click(&mut app, &ctx, pos2(1480., 240.));
+    assert_eq!(app.jump, Some(12));
+    assert_eq!(app.selected, Some(2));
+}
+#[test]
+fn compact_workspaces() {
+    let ctx = Context::default();
+    fonts(&ctx);
+    let mut app = App {
+        prefs: Prefs {
+            mask: 63,
+            dock: true,
+            ..Prefs::default()
+        },
+        ..Default::default()
+    };
+    app.docs.push(Doc::sample());
+    app.compare.refresh(&app.docs);
+    for dark in [true, false] {
+        app.prefs.dark = dark;
+        ctx.set_style(design::style(dark));
+        for tab in [
+            Tab::Clients,
+            Tab::Source,
+            Tab::Mime,
+            Tab::Variants,
+            Tab::Evidence,
+            Tab::Overlay,
+            Tab::Assets,
+        ] {
+            app.tab = tab;
+            frame(&mut app, &ctx, vec![], vec2(1024., 700.));
+        }
+        app.tab = Tab::Clients;
+        for i in 0..7 {
+            app.settings = Some(i);
+            app.dock_tab = i % 4;
+            app.prefs.cols = i % 4;
+            frame(&mut app, &ctx, vec![], vec2(1024., 700.));
+        }
+    }
+}

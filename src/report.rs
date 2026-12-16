@@ -11,7 +11,7 @@ pub fn audience(mask: u8) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-const NOTICE: &str = "MailDeck 0.1 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
+const NOTICE: &str = "MailDeck 0.2 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
 pub fn build(docs: &[Doc], as_json: bool) -> String {
     // Only static rule strings, generated hashes and counts cross the export boundary.
     let mut data = vec![];
@@ -22,7 +22,7 @@ pub fn build(docs: &[Doc], as_json: bool) -> String {
         let label = if i == 0 { "A" } else { "B" };
         let hash = d.evidence.hash();
         let n = d.msg.html.len();
-        page.push_str(&format!("<h2>Variant {label} · {n} HTML bytes</h2><code>Message SHA-256 {}<br>Capture SHA-256 {}</code><p>{} findings</p>",d.msg.hash,hash.unwrap_or("None"),d.findings.len()));
+        page.push_str(&format!("<h2>Variant {label} · {n} HTML bytes</h2><code>Message SHA-256 {}<br>Capture SHA-256 {}</code><p>{} findings</p>", d.msg.hash, hash.unwrap_or("None"), d.findings.len()));
         let mut findings = vec![];
         for f in &d.findings {
             let level = if f.high { "High" } else { "Warning" };

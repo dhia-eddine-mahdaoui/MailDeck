@@ -25,10 +25,19 @@ pub struct Evidence {
     capture: Option<Capture>,
     details: [String; FIELDS.len()],
     error: Option<String>,
+    pending: Option<Pending>,
     zoom: Option<f32>,
 }
 
+enum Pending {
+    Clear,
+    Replace(std::path::PathBuf),
+}
+
+const DIFF_LIMIT: usize = 4_000_000;
+
 struct Capture {
+    rgba: Option<Vec<u8>>,
     name: String,
     hash: String,
     texture: egui::TextureHandle,
@@ -72,6 +81,7 @@ impl Capture {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
+            rgba: (pixels.as_raw().len() <= DIFF_LIMIT * 4).then(|| pixels.into_raw()),
             texture: ctx.load_texture(&hash, image, egui::TextureOptions::LINEAR),
             hash,
         })
@@ -83,36 +93,92 @@ impl Evidence {
         self.capture.as_ref().map(|capture| capture.hash.as_str())
     }
 
+    pub fn texture(&self) -> Option<&egui::TextureHandle> {
+        self.capture.as_ref().map(|c| &c.texture)
+    }
+
+    pub fn label(&self) -> String {
+        match self.details[0].trim() {
+            "" => "Unspecified client".into(),
+            client => client.to_owned(),
+        }
+    }
+
+    pub fn load_file(&mut self, path: &Path, ctx: &egui::Context) {
+        self.error = None;
+        if self.capture.is_some() {
+            self.pending = Some(Pending::Replace(path.to_owned()));
+        } else {
+            self.pending = None;
+            self.install(path, ctx);
+        }
+    }
+
+    fn install(&mut self, path: &Path, ctx: &egui::Context) {
+        match Capture::load(path, ctx) {
+            Ok(capture) => {
+                if self.capture.is_some() {
+                    self.details = Default::default();
+                }
+                self.capture = Some(capture);
+                self.zoom = None;
+                self.error = None;
+            }
+            Err(err) => self.error = Some(err),
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui) {
-        let teal = egui::Color32::from_rgb(0, 100, 95);
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new("Screenshot evidence")
-                    .strong()
-                    .color(teal),
-            );
-            if ui.button("Choose screenshot…").clicked()
+            ui.strong("Screenshot");
+            let choose = if self.capture.is_some() {
+                "Replace…"
+            } else {
+                "Choose file…"
+            };
+            if ui.button(choose).clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter("Screenshot", &["png", "jpg", "jpeg"])
                     .pick_file()
             {
-                match Capture::load(&path, ui.ctx()) {
-                    Ok(capture) => {
-                        self.capture = Some(capture);
-                        self.zoom = None;
-                        self.error = None;
-                    }
-                    Err(err) => self.error = Some(err),
-                }
+                self.load_file(&path, ui.ctx());
             }
+            let populated = self.capture.is_some() || self.details.iter().any(|s| !s.is_empty());
             if ui
-                .button("Clear")
-                .on_hover_text("Remove screenshot and capture details")
+                .add_enabled(populated, egui::Button::new("Clear"))
                 .clicked()
             {
-                *self = Self::default();
+                self.pending = Some(Pending::Clear);
             }
         });
+        if let Some(action) = self.pending.take() {
+            let confirm = match &action {
+                Pending::Clear => {
+                    ui.label("Remove the screenshot and all capture details?");
+                    "Clear all"
+                }
+                Pending::Replace(path) => {
+                    ui.label(format!(
+                        "Replace the screenshot with {} and reset capture details?",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                    "Replace"
+                }
+            };
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    return;
+                }
+                if ui.button(confirm).clicked() {
+                    match action {
+                        Pending::Clear => *self = Self::default(),
+                        Pending::Replace(path) => self.install(&path, ui.ctx()),
+                    }
+                } else {
+                    self.pending = Some(action);
+                }
+            });
+        }
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
@@ -139,7 +205,7 @@ impl Evidence {
                 }
                 ui.add_space(6.0);
                 egui::CollapsingHeader::new("Capture details")
-                    .default_open(true)
+                    .default_open(self.capture.is_none())
                     .show(ui, |ui| {
                         let columns = if ui.available_width() >= 500.0 { 2 } else { 1 };
                         for (row, chunk) in self.details.chunks_mut(columns).enumerate() {
@@ -184,8 +250,213 @@ impl Evidence {
                 egui::ScrollArea::horizontal()
                     .id_salt("screenshot")
                     .show(ui, |ui| {
-                        ui.image((capture.texture.id(), native * self.zoom.unwrap_or(fit)));
+                        ui.add(
+                            egui::Image::new(&capture.texture)
+                                .fit_to_exact_size(native * self.zoom.unwrap_or(fit)),
+                        );
                     });
             });
+    }
+}
+
+fn unmatched(a: &Evidence, b: &Evidence) -> Vec<&'static str> {
+    [1, 3, 4, 5, 6, 7, 8]
+        .into_iter()
+        .filter_map(|i| {
+            let left = a.details[i].trim();
+            let right = b.details[i].trim();
+            (left.is_empty() || !left.eq_ignore_ascii_case(right)).then_some(FIELDS[i])
+        })
+        .collect()
+}
+
+fn difference(a: &[u8], b: &[u8]) -> (Vec<egui::Color32>, usize) {
+    let mut changed = 0;
+    let pixels = a
+        .chunks_exact(4)
+        .zip(b.chunks_exact(4))
+        .map(|(x, y)| {
+            let delta = x
+                .iter()
+                .zip(y)
+                .map(|(&v, &w)| v.abs_diff(w))
+                .max()
+                .unwrap_or(0);
+            changed += usize::from(delta != 0);
+            egui::Color32::from_gray(delta)
+        })
+        .collect();
+    (pixels, changed)
+}
+
+struct Diff {
+    sources: [egui::TextureId; 2],
+    texture: egui::TextureHandle,
+    changed: usize,
+}
+
+#[derive(Default)]
+pub struct Overlay {
+    opacity: Option<u8>,
+    diff: Option<Diff>,
+}
+
+impl Overlay {
+    pub fn ui(&mut self, ui: &mut egui::Ui, a: &Evidence, b: &Evidence) {
+        let (Some(left), Some(right)) = (&a.capture, &b.capture) else {
+            self.diff = None;
+            ui.label("Add a screenshot to each side to compare captures.");
+            return;
+        };
+        let sources = [left.texture.id(), right.texture.id()];
+        if self.diff.as_ref().is_some_and(|d| d.sources != sources) {
+            self.diff = None;
+        }
+        for (side, evidence, capture) in [("A", a, left), ("B", b, right)] {
+            let [w, h] = capture.texture.size();
+            ui.label(format!(
+                "{side} · {} · {} · {w} × {h} px · SHA-256 {}…",
+                evidence.label(),
+                capture.name,
+                &capture.hash[..12]
+            ))
+            .on_hover_text(&capture.hash);
+        }
+        let size = left.texture.size();
+        if size != right.texture.size() {
+            ui.label("Comparison requires identical screenshot dimensions.");
+            return;
+        }
+        let missing = unmatched(a, b);
+        if !missing.is_empty() {
+            ui.label(format!(
+                "Fill in matching capture details on both sides for {}.",
+                missing.join(", ")
+            ));
+            return;
+        }
+        ui.small("Conditions match the entered details. Check alignment and content before interpreting differences.");
+        let opacity = self.opacity.get_or_insert(50);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_label(self.diff.is_none(), "Overlay")
+                .clicked()
+            {
+                self.diff = None;
+            }
+            if let (Some(x), Some(y)) = (&left.rgba, &right.rgba) {
+                if ui
+                    .selectable_label(self.diff.is_some(), "Pixel difference")
+                    .clicked()
+                    && self.diff.is_none()
+                {
+                    let (pixels, changed) = difference(x, y);
+                    let texture = ui.ctx().load_texture(
+                        "Screenshot difference",
+                        egui::ColorImage::new(size, pixels),
+                        egui::TextureOptions::NEAREST,
+                    );
+                    self.diff = Some(Diff {
+                        sources,
+                        texture,
+                        changed,
+                    });
+                }
+            } else {
+                ui.small("Pixel difference supports up to 4 MP.");
+            }
+            if self.diff.is_none() {
+                ui.add(
+                    egui::Slider::new(opacity, 0..=100)
+                        .suffix("%")
+                        .text("B over A"),
+                );
+            }
+        });
+        if let Some(diff) = &self.diff {
+            ui.small(format!("{} of {} pixels changed · Black means identical. Brightness shows the largest RGBA channel difference.", diff.changed, size[0] * size[1]));
+        }
+        let native = left.texture.size_vec2() / ui.ctx().pixels_per_point();
+        let scale = (ui.available_width() / native.x)
+            .min(ui.available_height() / native.y)
+            .clamp(0.0, 1.0);
+        let (rect, _) = ui.allocate_exact_size(native * scale, egui::Sense::hover());
+        let draw = |id, alpha| {
+            ui.painter().image(
+                id,
+                rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                egui::Color32::from_white_alpha(alpha),
+            )
+        };
+        if let Some(diff) = &self.diff {
+            draw(diff.texture.id(), 255);
+        } else {
+            draw(sources[0], 255);
+            draw(sources[1], (u16::from(*opacity) * 255 / 100) as u8);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conditions_require_explicit_values_but_allow_different_clients() {
+        let mut a = Evidence::default();
+        let mut b = Evidence::default();
+        assert_eq!(a.label(), "Unspecified client");
+        assert_eq!(unmatched(&a, &b).len(), 7);
+        for i in [1, 3, 4, 5, 6, 7, 8] {
+            a.details[i] = "Same".into();
+            b.details[i] = " same ".into();
+        }
+        b.details[0] = "Other build".into();
+        assert!(unmatched(&a, &b).is_empty());
+        b.details[4] = "Dark".into();
+        assert_eq!(unmatched(&a, &b), ["Theme"]);
+    }
+
+    #[test]
+    fn difference_counts_pixels_once_and_includes_alpha() {
+        let (pixels, n) = difference(&[0; 12], &[0, 0, 0, 0, 3, 8, 4, 0, 0, 0, 0, 255]);
+        assert_eq!(n, 2);
+        assert_eq!(
+            pixels,
+            [
+                egui::Color32::BLACK,
+                egui::Color32::from_gray(8),
+                egui::Color32::WHITE
+            ]
+        );
+    }
+
+    #[test]
+    fn replacing_requires_confirmation_and_failed_load_preserves_details() {
+        let ctx = egui::Context::default();
+        let mut e = Evidence {
+            capture: Some(Capture {
+                name: "original".into(),
+                hash: "0".repeat(64),
+                rgba: None,
+                texture: ctx.load_texture(
+                    "test",
+                    egui::ColorImage::filled([1, 1], egui::Color32::BLACK),
+                    Default::default(),
+                ),
+            }),
+            ..Default::default()
+        };
+        e.details[0] = "Original client".into();
+        e.load_file(Path::new(""), &ctx);
+        assert!(e.error.is_none());
+        let Some(Pending::Replace(path)) = e.pending.take() else {
+            panic!()
+        };
+        e.install(&path, &ctx);
+        assert!(e.error.is_some());
+        assert_eq!(e.label(), "Original client");
+        assert_eq!(e.capture.unwrap().name, "original");
     }
 }

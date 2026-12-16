@@ -158,6 +158,57 @@ impl Assets {
     }
 }
 
+pub fn textures(
+    ctx: &egui::Context,
+    raw: &[u8],
+) -> std::collections::HashMap<String, egui::TextureHandle> {
+    let mut result = std::collections::HashMap::new();
+    let mut remaining = 8_000_000;
+    for asset in collect(raw).into_iter().take(24) {
+        if let Some((_, cid)) = asset.label.split_once("  ")
+            && let Ok(image) = decode(&asset)
+            && image.pixels.len() <= remaining
+        {
+            remaining -= image.pixels.len();
+            result.insert(
+                cid.to_owned(),
+                ctx.load_texture("Embedded image", image, egui::TextureOptions::LINEAR),
+            );
+        }
+    }
+    result
+}
+
+pub fn local(
+    ctx: &egui::Context,
+    path: &std::path::Path,
+) -> Result<(String, egui::TextureHandle), &'static str> {
+    use std::io::Read;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("Invalid filename")?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|_| "Could not read image")?;
+    if bytes.len() > MAX_BYTES {
+        return Err("Image exceeds 10 MiB");
+    }
+    let format = match image::guess_format(&bytes) {
+        Ok(f @ (ImageFormat::Png | ImageFormat::Jpeg)) => f,
+        _ => return Err("Choose a PNG or JPEG image"),
+    };
+    let image = decode(&Asset {
+        label: name.into(),
+        format,
+        bytes,
+    })?;
+    Ok((
+        name.into(),
+        ctx.load_texture("Local image", image, egui::TextureOptions::LINEAR),
+    ))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
