@@ -86,7 +86,10 @@ impl App {
                 .show(ctx, |ui| self.explorer(ui));
             self.prefs.left_w = r.response.rect.width();
         }
-        if chrome && self.prefs.inspector && matches!(self.tab, Tab::Clients | Tab::Source) {
+        if chrome
+            && self.prefs.inspector
+            && matches!(self.tab, Tab::Clients | Tab::Source | Tab::Layout)
+        {
             let r = SidePanel::right("inspector")
                 .default_width(self.prefs.right_w)
                 .width_range(250.0..=460.)
@@ -94,7 +97,8 @@ impl App {
                 .show(ctx, |ui| self.inspector(ui));
             self.prefs.right_w = r.response.rect.width();
         }
-        if chrome && (compare || self.tab == Tab::Clients && self.prefs.dock) {
+        if chrome && (compare || matches!(self.tab, Tab::Clients | Tab::Layout) && self.prefs.dock)
+        {
             let r = TopBottomPanel::bottom("dock")
                 .resizable(true)
                 .default_height(self.prefs.dock_h)
@@ -112,10 +116,10 @@ impl App {
                 });
             self.prefs.dock_h = r.response.rect.height();
         }
-        let canvas = matches!(self.tab, Tab::Clients | Tab::Variants);
+        let canvas = matches!(self.tab, Tab::Clients | Tab::Variants | Tab::Layout);
         CentralPanel::default().frame(if canvas { Frame::new().fill(if self.prefs.dark { Color32::from_rgb(52, 54, 56) } else { Color32::from_gray(221) }).inner_margin(7) } else { frame() }).show(ctx, |ui| match self.tab {
             Tab::Inbox=>self.inbox_ui(ui),
-            Tab::Clients => self.canvas(ui, false),
+            Tab::Clients | Tab::Layout => self.canvas(ui, false),
             Tab::Variants if compare => self.canvas(ui, true),
             Tab::Variants => {
                 ui.vertical_centered(|ui| {
@@ -131,7 +135,7 @@ impl App {
                 if self.docs.len() == 2 {
                     self.overlay.ui(ui, &self.docs[0].evidence, &self.docs[1].evidence)
                 } else {
-                    ui.label("Import two messages and attach a screenshot to each.");
+                    self.overlay.clients(ui,&self.docs[0].evidence);
                 }
             }
             Tab::Source => self.source(ui),
@@ -159,7 +163,7 @@ impl App {
  let e=&mut self.docs[self.active].evidence;
  e.ui(ui);
  self.client=e.profile();
- if e.texture().is_some(){self.prefs.mask|=1<<self.client;self.capture[self.active]|=1<<self.client;}
+ if e.texture().is_some(){self.prefs.mask|=1<<self.client;}
  },
         });
     }
@@ -173,7 +177,10 @@ impl App {
             .collect()
     }
     fn canvas(&mut self, ui: &mut Ui, compare: bool) {
-        let clients = if compare {
+        let source = self.tab == Tab::Layout;
+        let clients = if source {
+            vec![self.client]
+        } else if compare {
             vec![self.client; 2]
         } else {
             self.visible()
@@ -211,39 +218,28 @@ impl App {
                     |ui| {
                         ui.set_clip_rect(ui.clip_rect().intersect(area));
                         let d = &mut self.docs[doc];
-                        if !self.captures_only {
+                        if source {
                             d.hydrate(ui.ctx());
                         }
-                        let texture = d
-                            .evidence
-                            .texture_for(i)
-                            .filter(|_| self.captures_only || self.capture[doc] & (1 << i) != 0)
-                            .cloned();
+                        let texture = d.evidence.texture_for(i).filter(|_| !source).cloned();
                         let captured = texture.is_some();
-                        let missing = self.captures_only && !captured;
-                        let title = if captured && !compare {
-                            format!("{} / {}", PROFILES[i].0, d.evidence.label_for(i))
+                        let missing = !source && !captured;
+                        let title = if source {
+                            "Source layout".to_string()
+                        } else if captured && !compare {
+                            PROFILES[i].0.to_string()
                         } else if compare {
                             format!("{}   /   {}", if doc == 0 { "A" } else { "B" }, d.name)
                         } else {
                             PROFILES[i].0.into()
                         };
                         let detail = if missing {
-                            format!("{} · Screenshot required", PROFILES[i].0)
+                            "Open your message to capture it".to_owned()
                         } else if let Some(t) = &texture {
-                            format!(
-                                "{} · {} × {}  ·  Imported screenshot",
-                                PROFILES[i].0,
-                                t.size()[0],
-                                t.size()[1]
-                            )
+                            format!("{} · {} × {} px", PROFILES[i].0, t.size()[0], t.size()[1])
                         } else {
                             let mode = if self.prefs.night { "Dark" } else { "Light" };
-                            if compare {
-                                format!("{}   ·   {}   ·   {mode}", PROFILES[i].0, PROFILES[i].1)
-                            } else {
-                                format!("{}   ·   {mode}", PROFILES[i].1)
-                            }
+                            format!("Local HTML · 640 px · {mode} · No client engine")
                         };
                         let p = ui.painter().clone();
                         p.rect_filled(
@@ -269,7 +265,7 @@ impl App {
                                 vec2(23., 24.),
                             )),
                             |ui| {
-                                if !captured {
+                                if !source {
                                     logo(ui, i)
                                 } else {
                                     ui.label(icon("\u{eb9f}").color(INK));
@@ -279,10 +275,12 @@ impl App {
                         let tx = origin + vec2(40., 17.);
                         let label = if missing {
                             "No capture"
+                        } else if captured && d.evidence.is_crop(i) {
+                            "Window crop"
                         } else if captured {
                             "Imported"
                         } else {
-                            "Simulated"
+                            "Local"
                         };
                         let right = header.right() - 9.;
                         let badge = p.text(
@@ -401,22 +399,15 @@ impl App {
                                         self.tab = Tab::Evidence;
                                         ui.close();
                                     }
-                                    if !self.captures_only
-                                        && d.evidence.texture_for(i).is_some()
-                                        && ui
-                                            .button(if captured {
-                                                "Use simulation"
-                                            } else {
-                                                "Show imported capture"
-                                            })
-                                            .clicked()
+                                    if !source && i <= 2 && ui.button("Capture window…").clicked()
                                     {
-                                        self.client = i;
-                                        self.capture[doc] ^= 1 << i;
+                                        self.picker = Some(clients::Picker::new(doc, i));
                                         ui.close();
                                     }
                                     ui.checkbox(&mut self.prefs.sync, "Sync scroll");
-                                    ui.checkbox(&mut self.prefs.night, "Approximate dark mode");
+                                    if source {
+                                        ui.checkbox(&mut self.prefs.night, "Dark source layout");
+                                    }
                                 });
                             },
                         );
@@ -437,6 +428,14 @@ impl App {
                                         .color(INK),
                                     );
                                     ui.add_space(6.);
+                                    d.handoff(ui, i, &mut self.status);
+                                    if i <= 2 {
+                                        ui.add_space(6.);
+                                        if ui.button("Capture window…").clicked() {
+                                            self.picker = Some(clients::Picker::new(doc, i));
+                                        }
+                                        ui.add_space(6.);
+                                    }
                                     if ui.button("Attach screenshot…").clicked() {
                                         self.active = doc;
                                         self.selected = None;
@@ -448,9 +447,9 @@ impl App {
                                 });
                                 return;
                             }
-                            let viewport = texture.as_ref().map_or(WIDTH[i] as f32, |t| {
-                                t.size_vec2().x / ui.ctx().pixels_per_point()
-                            });
+                            let viewport = texture
+                                .as_ref()
+                                .map_or(640., |t| t.size_vec2().x / ui.ctx().pixels_per_point());
                             let fit = (inner.width() / viewport).min(1.);
                             let scale = if self.prefs.zoom == 0. {
                                 fit
@@ -520,7 +519,7 @@ impl App {
                                             width: viewport,
                                             scale,
                                             dark: self.prefs.night,
-                                            classic: i == 0,
+                                            classic: false,
                                             highlight,
                                             images: d.textures.as_ref().unwrap(),
                                             remote: d.remote.visible(),

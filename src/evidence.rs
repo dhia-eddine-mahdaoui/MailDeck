@@ -52,7 +52,11 @@ struct Capture {
 }
 
 impl Capture {
-    fn load(path: &Path, ctx: &egui::Context, remaining: usize) -> Result<Self, String> {
+    fn decode(
+        path: &Path,
+        ctx: &egui::Context,
+        remaining: usize,
+    ) -> Result<(image::RgbaImage, String), String> {
         const MAX_BYTES: u64 = 24 * 1024 * 1024;
         let mut bytes = Vec::new();
         File::open(path)
@@ -86,8 +90,14 @@ impl Capture {
         let mut decoder = reader();
         decoder.limits(limits);
         let pixels = decoder.decode().map_err(invalid)?.into_rgba8();
-        let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
-        let hash = format!("{:x}", Sha256::digest(&bytes));
+        Ok((pixels, format!("{:x}", Sha256::digest(&bytes))))
+    }
+    fn load(path: &Path, ctx: &egui::Context, remaining: usize) -> Result<Self, String> {
+        let (pixels, hash) = Self::decode(path, ctx, remaining)?;
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [pixels.width() as usize, pixels.height() as usize],
+            &pixels,
+        );
         Ok(Self {
             name: path
                 .file_name()
@@ -95,13 +105,83 @@ impl Capture {
                 .to_string_lossy()
                 .into_owned(),
             rgba: (pixels.as_raw().len() <= DIFF_LIMIT * 4).then(|| pixels.into_raw()),
-            texture: ctx.load_texture(&hash, image, egui::TextureOptions::LINEAR),
+            texture: ctx.load_texture(&hash, image, egui::TextureOptions::NEAREST),
             hash,
         })
     }
 }
 
 impl Evidence {
+    pub fn import_region(
+        &mut self,
+        i: usize,
+        path: &Path,
+        region: &str,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let (pixels, _) = Capture::decode(path, ctx, DOCUMENT_PIXELS)?;
+        let invalid = "Expected a screenshot region x,y,width,height within the image.";
+        let parts: Vec<_> = region
+            .split(',')
+            .map(str::parse::<u32>)
+            .collect::<Result<_, _>>()
+            .map_err(|_| invalid)?;
+        let [x, y, w, h]: [u32; 4] = parts.try_into().map_err(|_| invalid)?;
+        if w == 0
+            || h == 0
+            || x.checked_add(w).is_none_or(|v| v > pixels.width())
+            || y.checked_add(h).is_none_or(|v| v > pixels.height())
+        {
+            return Err(invalid.into());
+        }
+        self.install_crop(
+            i,
+            image::imageops::crop_imm(&pixels, x, y, w, h).to_image(),
+            ctx,
+        )?;
+        self.slots[i].details[1].clear();
+        self.slots[i].capture.as_mut().unwrap().name = "Imported region".into();
+        Ok(())
+    }
+    pub fn install_crop(
+        &mut self,
+        i: usize,
+        pixels: image::RgbaImage,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.select_profile(i);
+        let size = [pixels.width() as usize, pixels.height() as usize];
+        if size[0] * size[1] > self.remaining() {
+            return Err("This document allows 24 MP across all screenshots.".into());
+        }
+        let image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+        let mut digest = Sha256::new();
+        digest.update(pixels.width().to_le_bytes());
+        digest.update(pixels.height().to_le_bytes());
+        digest.update(pixels.as_raw());
+        let hash = format!("{:x}", digest.finalize());
+        let capture = Capture {
+            name: "Window crop".into(),
+            rgba: (pixels.as_raw().len() <= DIFF_LIMIT * 4).then(|| pixels.into_raw()),
+            texture: ctx.load_texture(&hash, image, egui::TextureOptions::NEAREST),
+            hash,
+        };
+        let mut slot = Slot {
+            capture: Some(capture),
+            ..Default::default()
+        };
+        slot.details[0] = crate::PROFILES[i].0.to_owned();
+        slot.details[1] = "Windows".into();
+        self.slots[i] = slot;
+        Ok(())
+    }
+    pub fn is_crop(&self, i: usize) -> bool {
+        self.slots[i]
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.name == "Window crop")
+    }
+
     pub fn select_profile(&mut self, i: usize) {
         if i < self.slots.len() && self.selected != i {
             self.slots[self.selected].pending = None;
@@ -131,6 +211,7 @@ impl Evidence {
         self.slots.get(i)?.hash()
     }
 
+    #[cfg(test)]
     pub fn label_for(&self, i: usize) -> String {
         self.slots
             .get(i)
@@ -143,6 +224,7 @@ impl Evidence {
     pub fn texture(&self) -> Option<&egui::TextureHandle> {
         self.texture_for(self.selected)
     }
+    #[cfg(test)]
     pub fn label(&self) -> String {
         self.label_for(self.selected)
     }
@@ -360,12 +442,12 @@ impl Slot {
     }
 }
 
-fn unmatched(a: &Evidence, b: &Evidence) -> Vec<&'static str> {
+fn unmatched(a: &Slot, b: &Slot) -> Vec<&'static str> {
     [1, 3, 4, 5, 6, 7, 8]
         .into_iter()
         .filter_map(|i| {
-            let left = a.active().details[i].trim();
-            let right = b.active().details[i].trim();
+            let left = a.details[i].trim();
+            let right = b.details[i].trim();
             (left.is_empty() || !left.eq_ignore_ascii_case(right)).then_some(FIELDS[i])
         })
         .collect()
@@ -404,7 +486,15 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn ui(&mut self, ui: &mut egui::Ui, a: &Evidence, b: &Evidence) {
-        let (Some(left), Some(right)) = (&a.active().capture, &b.active().capture) else {
+        self.compare(ui, a.active(), b.active(), false);
+    }
+    pub fn clients(&mut self, ui: &mut egui::Ui, doc: &Evidence) {
+        ui.heading("Gmail web and New Outlook");
+        ui.label("A · Gmail web      B · New Outlook");
+        self.compare(ui, &doc.slots[2], &doc.slots[1], true);
+    }
+    fn compare(&mut self, ui: &mut egui::Ui, a: &Slot, b: &Slot, same_send: bool) {
+        let (Some(left), Some(right)) = (&a.capture, &b.capture) else {
             self.diff = None;
             ui.label("Add a screenshot to each side to compare captures.");
             return;
@@ -429,14 +519,18 @@ impl Overlay {
             return;
         }
         let missing = unmatched(a, b);
-        if !missing.is_empty() {
+        if !same_send && !missing.is_empty() {
             ui.label(format!(
                 "Fill in matching capture details on both sides for {}.",
                 missing.join(", ")
             ));
             return;
         }
-        ui.small("Conditions match the entered details. Check alignment and content before interpreting differences.");
+        if same_send {
+            ui.small("Raw pixel comparison. Different zoom, crop position, color profiles or fonts may affect results. Capture conditions are unverified.");
+        } else {
+            ui.small("Conditions match the entered details. Check alignment and content before interpreting differences.");
+        }
         let opacity = self.opacity.get_or_insert(50);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -508,15 +602,15 @@ mod tests {
         let mut a = Evidence::default();
         let mut b = Evidence::default();
         assert_eq!(a.label(), "Unspecified client");
-        assert_eq!(unmatched(&a, &b).len(), 7);
+        assert_eq!(unmatched(a.active(), b.active()).len(), 7);
         for i in [1, 3, 4, 5, 6, 7, 8] {
             a.slots[a.selected].details[i] = "Same".into();
             b.slots[b.selected].details[i] = " same ".into();
         }
         b.slots[b.selected].details[0] = "Other build".into();
-        assert!(unmatched(&a, &b).is_empty());
+        assert!(unmatched(a.active(), b.active()).is_empty());
         b.slots[b.selected].details[4] = "Dark".into();
-        assert_eq!(unmatched(&a, &b), ["Theme"]);
+        assert_eq!(unmatched(a.active(), b.active()), ["Theme"]);
     }
 
     #[test]

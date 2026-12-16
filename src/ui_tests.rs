@@ -40,10 +40,12 @@ fn click_to_inspect_and_review() {
         prefs: Prefs::default(),
         ..Default::default()
     };
+    app.prefs.mask = 63;
+    app.tab = Tab::Layout;
     for _ in 0..3 {
         frame(&mut app, &ctx, vec![], vec2(1660., 960.));
     }
-    click(&mut app, &ctx, pos2(325., 315.));
+    click(&mut app, &ctx, pos2(750., 510.));
     assert_eq!(app.jump, Some(9));
     assert_eq!(app.detail, 1);
     app.detail = 0;
@@ -98,13 +100,13 @@ fn captures_only_skips_missing_simulations() {
     fonts(&ctx);
     let mut app = App {
         prefs: Prefs::default(),
-        captures_only: true,
+        tab: Tab::Clients,
         ..Default::default()
     };
     let size = vec2(1660., 960.);
     frame(&mut app, &ctx, vec![], size);
     assert!(app.docs[0].textures.is_none());
-    app.captures_only = false;
+    app.tab = Tab::Layout;
     frame(&mut app, &ctx, vec![], size);
     assert!(app.docs[0].textures.is_some());
 }
@@ -117,6 +119,7 @@ fn toolbar_switches_remote_images_for_current_message() {
         prefs: Prefs::default(),
         ..Default::default()
     };
+    app.tab = Tab::Layout;
     let html = b"<img src='https://example.org/cover.jpg'>";
     app.docs[0] = Doc::new("Test".into(), import::parse(html.to_vec(), false).unwrap());
     // Use a cached image so the UI test never makes a network request.

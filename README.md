@@ -1,6 +1,6 @@
-# MailDeck 0.5
+# MailDeck 0.6
 
-A native Rust workspace for inspecting newsletters on Windows. The inspector runs offline by default. The optional [Mail.tm](https://mail.tm/) inbox and **Show images** are separate opt-ins.
+A native Rust workspace for inspecting newsletters on Windows. The inspector runs offline by default. The optional [Mail.tm](https://mail.tm/) inbox, **Show images**, and opening real mail clients are separate opt-ins.
 
 ## Receive a test send
 
@@ -18,18 +18,27 @@ The receiver implements a Rust provider interface. The default adapter follows t
 
 Open maildeck.exe and try the built-in Form & Field sample. Choose **Import** or drop a UTF-8 HTML or EML file. The dropdown also imports a second send, selected local images and screenshot evidence. An optional first and second path on the command line open a single file or a comparison.
 
-- **Show images** in the toolbar or **View** menu asks once per open newsletter before contacting image servers. Requests can reveal your IP address and register an open. Turn it off to hide downloaded images and stop further requests. A request already in progress may finish. Images stay in memory until the newsletter closes. Each send has its own toggle. The status bar shows progress. Public HTTPS images and inline backgrounds support PNG, JPEG, GIF and WebP (first frame), up to 64 URLs, 16 MP and 4096 pixels per side per source image, reduced to at most 4 MP per preview and 24 MP total. Fonts and scripts stay blocked.
-- **Clients & devices** shows the enabled previews. Use the client menu to select profiles and the layout controls to switch between single, side-by-side and grid views. Double-click a preview header to isolate it. Fit shrinks large documents to the available width and centers smaller ones at actual size. The zoom control applies to all panes.
-- **Compare** opens provider comparison. Give A and B descriptive names in the lower dock. Move between changes with Prev and Next. HTML and attribute differences can highlight the corresponding line in each preview. Text, MIME and structural summaries have independent line numbers. Tracking is a heuristic based on URL query strings and possible pixels.
-- **Issues** opens the lower inspection dock. Select a finding or click newsletter content to inspect the matching source line. The inspector shows the proposed fix and affected profiles. Use the review checkbox to track work during the session.
-- **Screenshots** accepts one local PNG or JPEG per client profile per message, up to 16 MP each and 24 MP per message. Choose **Compare > Captures only** to hide all simulations. Open the same send in each real client and take a screenshot of the message area. Select **Attach screenshot…** in the corresponding pane, import the file and enter viewing conditions manually. Return to **Clients & devices**. Use 100% zoom to inspect the original pixels. Captures stay in this session. Findings still come from the source. Pixel comparison requires equal image dimensions and matching entered conditions. Overlay compares the images as supplied, without alignment correction. Pixel difference is limited to 4 MP.
+### Real client captures
+
+Client panes show only imported screenshots or selected window regions. The default pair is Gmail web and New Outlook for Windows. Missing captures remain empty. A local message by itself cannot demonstrate delivery or reproduce a specific client.
+
+1. **Find in Gmail** opens the default browser after confirmation. For supported EML Message-IDs the browser searches the signed-in mailbox using [Gmail's rfc822msgid operator](https://support.google.com/mail/answer/7190). This supplies the ID to Google. If the sent copies have different IDs, find the delivered message by subject. MailDeck never uploads an EML to Gmail or signs in.
+2. **Open in New Outlook** hands a temporary EML copy to the [installed Windows app](https://support.microsoft.com/en-gb/outlook/mail/open-eml-msg-and-oft-files-in-new-outlook-and-outlook-on-the-web) after confirmation. It uses Windows file activation targeting the Outlook package. The temporary file is removed on document disposal when possible. Crashes or locks can leave it behind. For delivery testing open the actual delivered copy. Outlook can contact its services and load images independently.
+3. Leave the message visible in an unminimized window. For Gmail, make the correct tab active. Select **Capture window** in the corresponding pane, choose the browser or Outlook window, drag around the message, and confirm the crop. The preview includes the entire selected window until accepted or cancelled. Only the crop is retained in the session. Check the sender, content and crop manually. Window titles, executable names and screenshots do not authenticate the message. Browser and Outlook privacy settings still apply.
+4. Use the pane menu to recapture after scrolling or changing settings. A capture is one visible region. MailDeck does not scroll or stitch automatically. If a protected window is blank, choose **Attach screenshot** and import a local PNG or JPEG. Use 100% zoom for native pixels. Other device profiles accept imported captures. Classic Outlook also supports Windows capture.
+5. **Pixel difference** compares matching-size Gmail and New Outlook captures for a single message. It reports raw RGBA differences with no alignment or color correction. For two sends, choose a screenshot in each message's **Screenshots** view and enter matching conditions. Pixel difference supports up to 4 MP. Captures support up to 16 MP each and 24 MP per message.
+6. To review two saved regions directly, run `maildeck.exe --review message.eml gmail.png x,y,width,height outlook.png x,y,width,height`. Coordinates are in original image pixels from the top left. Imported regions are labeled as imports. Region hashes cover little-endian width and height followed by RGBA pixels. Full imports use file hashes.
+
+### Source inspection
+
+- **Source layout** opens a separate, simplified local view. It has no mail client identity. Click a displayed element to inspect a matching source line. **Show images** here can request remote images after confirmation. Image hosts may see the IP address and record an open. Disable it to hide downloaded images and stop new requests. The in-memory cache is per message. This setting does not affect real mail clients or their captures.
+- **Compare** opens two sends. Use the lower dock to inspect HTML, MIME and structural differences. **Issues** lists static findings. These do not establish a rendering failure.
+
 - **Exports** writes redacted HTML or JSON. Reports contain all profile findings, source lines, message sizes and message and screenshot hashes. They omit message text, filenames, addresses, URLs from messages, provider labels, screenshots and manual notes. Identical files have matching hashes. Review reports before sharing.
 
 ## Limits of the evidence
 
-Simulated views draw a bounded, inert Rust representation of decoded text, selected inline styles and images. Arabic text uses local fonts with shaping and bidirectional layout. Simple table rows, percentage widths and a subset of responsive CSS follow the selected preset. Classic Outlook demonstrates loss of CSS button styling. Dark email mode approximates color inversion. Profiles share this layout model. Complex tables, CSS inheritance, remote fonts, client sanitization and rendering engines are not fully reproduced. Simulations can differ materially from received mail. Source highlights are line-based and can be ambiguous for minified or multi-element lines. Passing checks does not establish compatibility, link health or delivery.
-
-Imported screenshots are user-supplied and are never independently verified. There is no automated client capture or live HTML execution. Message-supplied paths are never opened. EML images use Content-ID. For linked images use **Import > Attach local images** to choose PNG or JPEG files explicitly. Match the filename at the end of the image URL. Check for duplicate filenames across different folders or hosts.
+Source layout supports a subset of HTML, tables and responsive CSS. Client-specific rendering, scripts and remote fonts are excluded. Static source highlights can be ambiguous on minified lines. For offline assets, use embedded Content-ID images or attach local PNG and JPEG files by filename. Linked images support HTTPS PNG, JPEG, WebP and GIF first frames.
 
 The parser runs in process. Use trusted test files pending independent security testing. Messages are limited to 10 MiB, 128 MIME parts and 512 headers. Nested messages and recognized archives are rejected. Findings are capped at 100 per message. The preview reads at most 2 MB of HTML, 12,000 tokens and 64 nesting levels. Individual long text runs can be shortened. Source display limits each line to 16 KiB. Use Edit > Copy decoded source for the full body. Structural summaries are limited to 64 KiB. Comparison has size and time limits. Keep sensitive data out of the clipboard.
 
@@ -56,4 +65,4 @@ cargo build --locked --release
 .\target\release\maildeck.exe
 ```
 
-The portable executable is unsigned. Installer signing, independent accessibility and DPI audits, full network monitoring, parser isolation and real-client validation remain outstanding.
+The portable executable is unsigned. Installer signing, independent accessibility and DPI audits, full network monitoring, parser isolation and cross-version client validation remain outstanding.

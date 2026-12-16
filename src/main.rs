@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod assets;
+mod clients;
 mod evidence;
 mod import;
 mod inbox;
@@ -43,6 +44,7 @@ struct Doc {
     msg: Message,
     layout: layout::Layout,
     sample: bool,
+    outlook_file: Option<tempfile::TempPath>,
     remote: remote::Images,
     textures: Option<HashMap<String, TextureHandle>>,
     path: Option<PathBuf>,
@@ -76,6 +78,7 @@ impl Doc {
             structure: structure::summarize(&msg.html),
             layout: layout::Layout::parse(&msg.html, &msg.plain),
             sample: false,
+            outlook_file: None,
             remote: Default::default(),
             textures: None,
             path: None,
@@ -132,6 +135,7 @@ impl Doc {
 enum Tab {
     Inbox,
     Clients,
+    Layout,
     Source,
     Mime,
     Assets,
@@ -164,8 +168,7 @@ struct App {
     sync_pos: f32,
     sync_next: bool,
     reveal: bool,
-    captures_only: bool,
-    capture: [u8; 2],
+    picker: Option<clients::Picker>,
     next_file: Option<PathBuf>,
     about: bool,
     applied: Option<bool>,
@@ -201,8 +204,7 @@ impl Default for App {
             sync_pos: 0.,
             sync_next: false,
             reveal: false,
-            captures_only: false,
-            capture: [63; 2],
+            picker: None,
             next_file: None,
             about: false,
             applied: None,
@@ -262,7 +264,7 @@ impl App {
         }
         self.compare.refresh(&self.docs);
         self.overlay = Default::default();
-        self.capture[idx] = 63;
+        self.picker = None;
         self.difflines = [None, None];
         self.sync_pos = 0.;
         self.sync_next = true;
@@ -388,6 +390,11 @@ impl eframe::App for App {
         }
         self.shell(ctx);
         self.panels(ctx);
+        if let Some(picker) = &mut self.picker
+            && !picker.show(ctx, &mut self.docs)
+        {
+            self.picker = None;
+        }
         if self.export {
             let mut close = false;
             Window::new("Export redacted report").collapsible(false).resizable(false).default_width(410.).show(ctx, |ui| {
@@ -430,6 +437,8 @@ fn main() -> eframe::Result {
         }
     }
     let opts = eframe::NativeOptions {
+        // Preserve original channel values in 100% client captures.
+        dithering: false,
         viewport: ViewportBuilder::default()
             .with_icon(IconData {
                 rgba,
@@ -448,6 +457,39 @@ fn main() -> eframe::Result {
             design::fonts(ctx);
             let mut app = App::default();
             if let Some(p) = std::env::args_os().nth(1) {
+                if p == "--review" {
+                    let args: Vec<_> = std::env::args_os().skip(2).collect();
+                    let result = (|| -> Result<Doc, String> {
+                        let [file, gmail, ga, outlook, oa] = args.as_slice() else {
+                            return Err("Expected an EML, Gmail image and region, then Outlook image and region.".into());
+                        };
+                        let mut doc = Doc::open(file.into())?;
+                        doc.evidence.import_region(
+                            2,
+                            gmail.as_ref(),
+                            &ga.to_string_lossy(),
+                            ctx,
+                        )?;
+                        doc.evidence.import_region(
+                            1,
+                            outlook.as_ref(),
+                            &oa.to_string_lossy(),
+                            ctx,
+                        )?;
+                        doc.evidence.select_profile(2);
+                        Ok(doc)
+                    })();
+                    match result {
+                        Ok(doc) => {
+                            app.install_doc(0, doc);
+                            app.prefs.mask = 6;
+                            app.prefs.cols = 0;
+                            app.status = "Imported Gmail and Outlook regions".into();
+                        }
+                        Err(error) => app.status = error,
+                    }
+                    return Ok(Box::new(app));
+                }
                 if p == "--inbox" {
                     app.tab = Tab::Inbox;
                     return Ok(Box::new(app));

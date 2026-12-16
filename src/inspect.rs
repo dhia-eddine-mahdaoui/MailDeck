@@ -240,7 +240,7 @@ impl App {
                         small(ui, format!("Line {}   /   {}", line, f.id));
                     });
                     ui.label(strong(f.title).size(15.));
-                    small(ui, "Affected clients");
+                    small(ui, "Potentially affected clients");
                     ui.label(clients(f.mask));
                     ui.add_space(4.);
                     small(ui, "Evidence");
@@ -250,7 +250,10 @@ impl App {
                             if f.mask & (1 << i) != 0 && self.prefs.mask & (1 << i) != 0 {
                                 small(
                                     ui,
-                                    format!("{}   /   {} px viewport", PROFILES[i].0, WIDTH[i]),
+                                    format!(
+                                        "{}   /   {} px rule threshold",
+                                        PROFILES[i].0, WIDTH[i]
+                                    ),
                                 );
                             }
                         }

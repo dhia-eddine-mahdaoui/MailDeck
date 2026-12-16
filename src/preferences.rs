@@ -27,7 +27,7 @@ impl Default for Prefs {
             dock: false,
             sync: true,
             night: false,
-            mask: 45,
+            mask: 6,
             cols: 0,
             zoom: 0.,
             left_w: 210.,
@@ -69,7 +69,7 @@ impl Prefs {
             dock: flag("dock", d.dock),
             sync: flag("sync", d.sync),
             night: flag("night", d.night),
-            mask: v["mask"]
+            mask: v["capture_mask"]
                 .as_u64()
                 .filter(|m| (1..64).contains(m))
                 .map_or(d.mask, |m| m as u8),
@@ -87,7 +87,7 @@ impl Prefs {
     fn encode(&self) -> Value {
         json!({
             "dark":self.dark, "left":self.left, "inspector":self.inspector, "dock":self.dock,
-            "sync":self.sync, "night":self.night, "mask":self.mask, "cols":self.cols,
+            "sync":self.sync, "night":self.night, "capture_mask":self.mask, "cols":self.cols,
             "zoom":self.zoom, "left_w":self.left_w, "right_w":self.right_w, "dock_h":self.dock_h,
         })
     }
@@ -122,7 +122,11 @@ impl App {
                     self.prefs.mask != bit,
                     Checkbox::new(&mut selected, PROFILES[i].0),
                 )
-                .on_hover_text(PROFILES[i].1)
+                .on_hover_text(if i <= 2 {
+                    "Capture a window or attach an image"
+                } else {
+                    "Attach a device screenshot"
+                })
                 .on_disabled_hover_text("Keep at least one client selected")
                 .changed()
             {
@@ -170,8 +174,8 @@ impl App {
                             ui.checkbox(&mut self.prefs.dock, "Issues panel");
                         }
                         1 => {
-                            ui.checkbox(&mut self.prefs.night, "Simulate dark email colors");
-                            small(ui, "Previews approximate client rendering. Use captured screenshots to verify the actual appearance.");
+                            ui.checkbox(&mut self.prefs.night, "Dark source layout");
+                            small(ui, "Client panes only display captured pixels. Dark mode here applies to Source layout.");
                             ui.add_space(10.);
                             ui.label("Preview zoom");
                             ui.horizontal_wrapped(|ui| {
@@ -254,8 +258,9 @@ mod tests {
     #[test]
     fn invalid_preferences_fall_back_individually() {
         for mask in [0, 64, 257] {
-            let p =
-                Prefs::decode(json!({"dark":false,"mask":mask,"cols":4,"zoom":0.01,"left_w":-5}));
+            let p = Prefs::decode(
+                json!({"dark":false,"capture_mask":mask,"cols":4,"zoom":0.01,"left_w":-5}),
+            );
             assert_eq!(
                 p,
                 Prefs {

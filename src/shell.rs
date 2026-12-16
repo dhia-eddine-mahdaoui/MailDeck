@@ -107,7 +107,8 @@ impl App {
                 act!(ui, "Full screen             F11", self.fullscreen(&ctx));
                 ui.separator();
                 for (name, tab) in [
-                    ("Client previews", Tab::Clients),
+                    ("Client captures", Tab::Clients),
+                    ("Source layout", Tab::Layout),
                     ("HTML source", Tab::Source),
                     ("MIME", Tab::Mime),
                     ("Embedded images", Tab::Assets),
@@ -115,7 +116,9 @@ impl App {
                 ] {
                     act!(ui, name, self.tab = tab);
                 }
-                self.image_toggle(ui);
+                if self.tab == Tab::Layout {
+                    self.image_toggle(ui);
+                }
                 ui.checkbox(&mut self.prefs.dark, "Dark interface");
             });
             ui.menu_button("Compare", |ui| {
@@ -126,12 +129,19 @@ impl App {
                     "Screenshot overlay / difference",
                     self.tab = Tab::Overlay
                 );
-                ui.checkbox(&mut self.captures_only, "Captures only")
-                    .on_hover_text(
-                        "Hide simulated layouts. Empty panes need a screenshot from that client.",
-                    );
+                if ui
+                    .selectable_label(self.tab == Tab::Layout, "Source layout")
+                    .on_hover_text("Inspect HTML locally without a client profile")
+                    .clicked()
+                {
+                    self.tab = if self.tab == Tab::Layout {
+                        Tab::Clients
+                    } else {
+                        Tab::Layout
+                    };
+                }
                 ui.checkbox(&mut self.prefs.sync, "Synchronize scroll");
-                ui.checkbox(&mut self.prefs.night, "Approximate dark email");
+                ui.checkbox(&mut self.prefs.night, "Dark source layout");
             });
             ui.menu_button("Tools", |ui| {
                 act!(ui, "Recheck message    Ctrl+R", self.check());
@@ -291,11 +301,17 @@ impl App {
                 }
                 self.client_choices(ui)
             });
-            if wide {
-                ui.checkbox(&mut self.captures_only, "Captures only")
-                    .on_hover_text(
-                        "Hide simulated layouts. Empty panes need a screenshot from that client.",
-                    );
+            if wide
+                && ui
+                    .selectable_label(self.tab == Tab::Layout, "Source layout")
+                    .on_hover_text("Inspect HTML locally without a client profile")
+                    .clicked()
+            {
+                self.tab = if self.tab == Tab::Layout {
+                    Tab::Clients
+                } else {
+                    Tab::Layout
+                };
             }
             if wide && tool(ui, "\u{e740}", "Full screen    F11") {
                 self.fullscreen(&ctx)
@@ -307,7 +323,7 @@ impl App {
                 if tool(ui, "\u{e8a0}", "Toggle inspector   Ctrl+I") {
                     self.prefs.inspector = !self.prefs.inspector;
                 }
-                if ui.available_width() > 110. {
+                if self.tab == Tab::Layout && ui.available_width() > 110. {
                     self.image_toggle(ui);
                 }
                 if ui.available_width() > 105. {
@@ -580,7 +596,14 @@ impl App {
                             },
                         );
                         ui.separator();
-                        small(ui, PROFILES[self.client].0);
+                        small(
+                            ui,
+                            if self.tab == Tab::Layout {
+                                "Source layout"
+                            } else {
+                                PROFILES[self.client].0
+                            },
+                        );
                     });
                 });
             });
@@ -588,7 +611,7 @@ impl App {
         Window::new("About MailDeck").open(&mut self.about).default_width(390.).show(ctx, |ui| {
             ui.label("MailDeck 0.4   /   Newsletter QA");
             ui.separator();
-            ui.label("Simulations approximate text, tables, responsive rules and button styles. For visual verification, import a screenshot from the actual client and record its build, theme and viewing conditions.");
+            ui.label("Client panes display only screenshots and window crops. Source layout is a local HTML inspection aid, independent of the client.");
             ui.label("Imported screenshots are supplied by you. They are not independently verified.");
         });
     }
