@@ -1,4 +1,4 @@
-# MailDeck 0.7
+# MailDeck 0.7.1
 
 A native Rust workspace for inspecting newsletters on Windows. The inspector runs offline by default. The optional [Mail.tm](https://mail.tm/) inbox, **Show images**, and opening real mail clients are separate opt-ins.
 
@@ -23,9 +23,9 @@ Open maildeck.exe and try the built-in Form & Field sample. Choose **Import** or
 Import a message once. MailDeck starts a local headless Edge or Chrome process for each selected layout, one at a time. No client account, subscription or screenshots are required. Install Edge or Chrome in its standard Windows location. No browser extensions or drivers are required.
 
 - **Gmail web** uses a 640 px viewport and a subset of [Google's documented CSS restrictions](https://developers.google.com/workspace/gmail/design/css). Mobile profiles apply those rules at 360 or 390 px. Examples include filtering unsupported positioning, negative margins, body stylesheets, font imports and selected selectors, and limiting head styles to 16,384 characters. Gmail image proxying, full sanitization, account differences, mobile app behavior and dark mode are outside this model.
-- **New Outlook · web baseline** uses Chromium at 640 px with the filtered message HTML. [New Outlook uses WebView2](https://learn.microsoft.com/microsoft-365-apps/outlook). This layout does not run Microsoft's service or its proprietary transformations. Both desktop layouts can match.
+- **New Outlook · fallback test** uses Chromium at 640 px to check readability if a layer is lost. It drops CSS gradient and shadow effects and suppresses separate inline background images on links, spans and divs over table cell artwork. Primary table artwork and solid background colors stay in place. This is a deliberate failure scenario. Some Outlook versions can display these effects. [New Outlook uses WebView2](https://learn.microsoft.com/microsoft-365-apps/outlook). This layout does not run Microsoft's service or its proprietary transformations. Both desktop layouts can match.
 - Apple Mail's slot offers a generic 390 px mobile web layout. The Windows renderer cannot run iOS WebKit. Classic Outlook requires a capture because Chromium does not reproduce Word.
-- Enable **Show images** once per message to allow public HTTPS image requests, or use embedded and explicitly attached images offline. Changes regenerate the previews. The bottom bar shows the loaded count.
+- Enable **Show images** once per message to allow public HTTPS image requests, or use embedded and explicitly attached images offline. Changes regenerate the previews. The bottom bar shows the loaded count. The failed image menu reports HTTP status, blocked redirects, size limits and decoding errors, with an option to retry. Source images are limited to 16 MP and 8192 pixels per side.
 - **Pixel difference** compares the two desktop layouts for one message or the selected profile across two sends. It marks extra height in orange. These are local layout differences. If both sides have captures, the capture comparison takes precedence.
 - **View → Captures only** hides automatic layouts. A screenshot overrides the browser preview for its slot. Clear it from **Screenshots** to restore automatic rendering.
 

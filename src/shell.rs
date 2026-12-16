@@ -350,6 +350,38 @@ impl App {
     }
     fn image_toggle(&mut self, ui: &mut Ui) {
         let doc = &mut self.docs[self.active];
+        if doc.remote.enabled && !doc.remote.failures.is_empty() {
+            ui.menu_button(
+                RichText::new(format!("{} failed", doc.remote.failures.len())).color(GOLD),
+                |ui| {
+                    ui.set_width(370.);
+                    ui.strong("Remote image failures");
+                    ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                        for (url, reason) in &doc.remote.failures {
+                            let path = url.split(['?', '#']).next().unwrap_or_default();
+                            ui.separator();
+                            ui.strong(reason);
+                            ui.label(path);
+                            if ui
+                                .small_button("Copy image URL")
+                                .on_hover_text("The complete URL may contain tracking parameters.")
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(url.clone())
+                            }
+                        }
+                    });
+                    if ui
+                        .add_enabled(!doc.remote.pending(), Button::new("Retry failed images"))
+                        .clicked()
+                    {
+                        doc.browser = Default::default();
+                        doc.remote.show(doc.layout.image_urls(), ui.ctx());
+                        ui.close();
+                    }
+                },
+            );
+        }
         let mut show = doc.remote.enabled;
         if !ui
             .checkbox(&mut show, "Show images")

@@ -248,7 +248,7 @@ impl App {
                         let detail=if missing{"Window or screenshot required".to_owned()}
                         else if let Some(mode)=profile{
                             if compare {format!("{} · {} px",mode,WIDTH[i])}
-                            else{format!("{} · {} px",d.browser.note(i),WIDTH[i])}
+                            else if i==1 && page.is_some() {format!("{} · 640 px · Fades off",d.browser.note(i))}else{format!("{} · {} px",d.browser.note(i),WIDTH[i])}
                         }else if let Some(t)=&texture{format!("{} · {} × {} px",PROFILES[i].0,t.size()[0],t.size()[1])}
                         else{format!("Local HTML · 640 px · {}",if self.prefs.night{"Dark"}else{"Light"})};
                         let p = ui.painter().clone();
@@ -339,7 +339,7 @@ impl App {
                                     "Attach a screenshot from this client."
                                 } else if captured {
                                     "User-supplied screenshot. Origin unverified."
-                                } else if profile.is_some() {"Local Chromium rendering. Gmail applies selected CSS restrictions. Web baselines have no proprietary client processing."}else{"Simplified source layout."}
+                                } else if profile.is_some() {"Local Chromium rendering. Gmail applies selected CSS restrictions. New Outlook fallback tests loss of gradients, shadows and secondary backgrounds over table artwork. Actual client behavior may differ."}else{"Simplified source layout."}
                             ));
                         click.context_menu(|ui| {
                             if ui.button("Copy source").clicked() {

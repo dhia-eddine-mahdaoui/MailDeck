@@ -14,7 +14,7 @@ const HEIGHT: u32 = 8192;
 const ERROR: &str = "Browser render failed. Check free space and Edge installation.";
 pub fn profile(i: usize) -> Option<&'static str> {
     match i {
-        1 => Some("New Outlook · web baseline"),
+        1 => Some("New Outlook · fallback test"),
         2 => Some("Gmail web · CSS subset"),
         3 => Some("Gmail mobile · CSS subset"),
         4 => Some("Gmail mobile · CSS subset"),
@@ -29,7 +29,30 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
+fn split_layers(value: &str) -> Vec<&str> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    value
+        .split(|c| {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None
+                }
+                return false;
+            }
+            match c {
+                '\'' | '"' => quote = Some(c),
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => return true,
+                _ => {}
+            }
+            false
+        })
+        .collect()
+}
 struct Resources<'a> {
+    outlook: bool,
     sources: &'a Sources,
     budget: usize,
 }
@@ -50,7 +73,7 @@ impl Resources<'_> {
             BASE64_STANDARD.encode(bytes)
         ))
     }
-    fn declarations(&mut self, s: &str, gmail: bool) -> String {
+    fn declarations(&mut self, s: &str, gmail: bool, overlay: bool) -> String {
         let mut out = String::new();
         for field in s.split(';') {
             let Some((k, v)) = field.split_once(':') else {
@@ -64,6 +87,26 @@ impl Resources<'_> {
                 || low.contains(['<', '>', '@', '{', '}', '\\'])
                 || low.contains("image-set(")
                 || low.contains("data:")
+            {
+                continue;
+            }
+            // Strip a gradient layer without discarding the separate background photo.
+            let layers;
+            let v = if self.outlook && low.contains("gradient(") && low.contains("url(") {
+                layers = split_layers(v)
+                    .into_iter()
+                    .filter(|part| !part.to_ascii_lowercase().contains("gradient("))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                layers.as_str()
+            } else {
+                v
+            };
+            let low = v.to_ascii_lowercase();
+            if self.outlook
+                && (matches!(k.as_str(), "text-shadow" | "box-shadow")
+                    || (matches!(k.as_str(), "background" | "background-image")
+                        && (low.contains("gradient(") || (overlay && low.contains("url(")))))
             {
                 continue;
             }
@@ -148,7 +191,7 @@ impl Resources<'_> {
                 if key.contains('@') || (gmail && key.contains([':', '['])) {
                     continue;
                 }
-                self.declarations(body, gmail)
+                self.declarations(body, gmail, false)
             };
             if !rules.is_empty() {
                 out.push_str(key);
@@ -161,11 +204,14 @@ impl Resources<'_> {
     }
 }
 
-fn document(html: &str, sources: &Sources, gmail: bool) -> Result<String, &'static str> {
+fn document(html: &str, sources: &Sources, profile: usize) -> Result<String, &'static str> {
+    let gmail = matches!(profile, 2..=4);
+    let mut cells: Vec<bool> = Vec::new();
     if html.len() > 2_000_000 {
         return Err("HTML exceeds the 2 MB browser limit.");
     }
     let mut assets = Resources {
+        outlook: profile == 1,
         sources,
         budget: 28 * 1024 * 1024,
     };
@@ -219,6 +265,16 @@ fn document(html: &str, sources: &Sources, gmail: bool) -> Result<String, &'stat
                 if !TAGS.split_whitespace().any(|tag| tag == name) {
                     continue;
                 }
+                if matches!(name.as_ref(), "td" | "th") {
+                    let background = t.attributes.contains_key("background".as_bytes())
+                        || t.attributes.get("style".as_bytes()).is_some_and(|v| {
+                            let css = String::from_utf8_lossy(&v.value.0).to_ascii_lowercase();
+                            css.contains("background") && css.contains("url(")
+                        });
+                    cells.push(background);
+                }
+                let overlay =
+                    matches!(name.as_ref(), "a" | "div" | "span") && cells.last() == Some(&true);
                 out.push('<');
                 out.push_str(&name);
                 if name == "a" && t.attributes.contains_key("href".as_bytes()) {
@@ -228,7 +284,7 @@ fn document(html: &str, sources: &Sources, gmail: bool) -> Result<String, &'stat
                     let k = String::from_utf8_lossy(&k.0);
                     let v = String::from_utf8_lossy(&v.value.0);
                     let value = match k.as_ref() {
-                        "style" => assets.declarations(&v, gmail),
+                        "style" => assets.declarations(&v, gmail, overlay),
                         "src" if name == "img" => assets.data(&v).unwrap_or_default(),
                         "background" => assets.data(&v).unwrap_or_default(),
                         "class" | "id" | "width" | "height" | "align" | "valign" | "bgcolor"
@@ -264,6 +320,9 @@ fn document(html: &str, sources: &Sources, gmail: bool) -> Result<String, &'stat
                         }
                     }
                     continue;
+                }
+                if matches!(name.as_ref(), "td" | "th") {
+                    cells.pop();
                 }
                 if name == "head" {
                     head = false
@@ -559,8 +618,8 @@ impl Doc {
             if lifetime.upgrade().is_none() {
                 return;
             }
-            let result = document(&html, &assets, matches!(i, 2..=4))
-                .and_then(|page| render(&page, WIDTH[i] as u32));
+            let result =
+                document(&html, &assets, i).and_then(|page| render(&page, WIDTH[i] as u32));
             if tx.send(result).is_ok() {
                 ctx.request_repaint()
             }
@@ -574,7 +633,7 @@ mod tests {
     #[test]
     fn blocks_active_content_and_limits_styles() {
         let html = r#"<html><head><style>@font-face{src:url(https://test.invalid/font)}.a{display:inline-block;position:absolute}@media screen and (max-width:480px){.a{width:100%}}</style></head><body onload="bad()"><script>bad()</script><meta http-equiv="refresh" content="0;url=https://test.invalid"><iframe src="bad"></iframe><a href="https://test.invalid">ok</a><img src="https://test.invalid/x"><div style="background-image:url(https://test.invalid/image)"></div><style>.bad{color:red}</style></body></html>"#;
-        let page = document(html, &Sources::new(), true).unwrap();
+        let page = document(html, &Sources::new(), 2).unwrap();
         for value in [
             "test.invalid",
             "bad()",
@@ -589,10 +648,36 @@ mod tests {
         }
         assert!(page.contains("display:inline-block") && page.contains("width:100%"));
         assert!(
-            document(html, &Sources::new(), false)
+            document(html, &Sources::new(), 1)
                 .unwrap()
                 .contains("position:absolute")
         );
+    }
+    #[test]
+    fn outlook_fallback_preserves_primary_art_and_flat_button_colors() {
+        let mut assets = Sources::new();
+        assets.insert(
+            "art.jpg".into(),
+            include_bytes!("chair.jpg").as_slice().into(),
+        );
+        assets.insert(
+            "shade.png".into(),
+            include_bytes!("chair.jpg").as_slice().into(),
+        );
+        let html = r#"<table><tr><td background="art.jpg"><a style="display:block;background-image:url(shade.png);color:white;text-shadow:0 0 2px black">Title</a></td></tr></table><div style="background-color:#111;background-image:linear-gradient(transparent,black)">Title</div>"#;
+        let gmail = document(html, &assets, 2).unwrap();
+        let outlook = document(html, &assets, 1).unwrap();
+        assert_eq!(gmail.matches("data:image/jpeg").count(), 2);
+        assert_eq!(outlook.matches("data:image/jpeg").count(), 1);
+        assert!(gmail.contains("linear-gradient(transparent,black)"));
+        // The end-of-document measurement stripe has its own gradient.
+        assert!(
+            !outlook.contains("linear-gradient(transparent,black)")
+                && !outlook.contains("text-shadow")
+        );
+        let layered=document("<div style='background-image:linear-gradient(transparent,rgba(0,0,0,.8)),url(art.jpg)'>Title</div>",&assets,1).unwrap();
+        assert!(layered.contains("data:image/jpeg") && !layered.contains("rgba(0,0,0,.8)"));
+        assert!(outlook.contains("background-color:#111") && outlook.contains("color:white"));
     }
     #[test]
     fn cid_replaces_only_known_images() {
@@ -604,16 +689,32 @@ mod tests {
         let page = document(
             "<img src='cid:abc'><img src='file:///not-opened.jpg'>",
             &assets,
-            true,
+            2,
         )
         .unwrap();
         assert!(page.contains("data:image/jpeg;base64,") && !page.contains("file:"));
     }
     #[test]
     #[ignore = "Requires local Chromium"]
+    fn live_browser_outlook_overlay() {
+        let html = r#"<table width="640" cellpadding="0" cellspacing="0"><tr><td background="art.jpg" style="background-size:cover"><a style="display:block;height:240px;background-image:linear-gradient(transparent 35%, black);color:white">Headline</a></td></tr></table>"#;
+        let mut sources = Sources::new();
+        sources.insert(
+            "art.jpg".into(),
+            include_bytes!("chair.jpg").as_slice().into(),
+        );
+        let (gmail, gcut) = render(&document(html, &sources, 2).unwrap(), 640).unwrap();
+        let (outlook, ocut) = render(&document(html, &sources, 1).unwrap(), 640).unwrap();
+        assert!(!gcut && !ocut);
+        assert_eq!(gmail.dimensions(), outlook.dimensions());
+        assert_eq!(gmail.get_pixel(320, 25), outlook.get_pixel(320, 25));
+        assert!(gmail.get_pixel(320, 235)[0] < 20 && outlook.get_pixel(320, 235)[0] > 40);
+    }
+    #[test]
+    #[ignore = "Requires local Chromium"]
     fn live_browser() {
         let html = r#"<html dir="rtl"><head><style>body{margin:0}.row{background:#48455e;height:228px;width:600px;margin:auto;text-align:center}.item{display:inline-block;background:red;width:28px;height:28px;padding:4px}@media only screen and (max-width:480px){.row{width:100%;height:100px}}</style></head><body><div class="row"><a class="item"></a><a class="item"></a><a class="item"></a><a class="item"></a><a class="item"></a></div></body></html>"#;
-        let page = document(html, &Sources::new(), true).unwrap();
+        let page = document(html, &Sources::new(), 2).unwrap();
         for (w, h) in [(640, 228), (360, 100)] {
             let (pixels, cut) = render(&page, w).unwrap();
             println!("{:?} cut={cut}", pixels.dimensions());

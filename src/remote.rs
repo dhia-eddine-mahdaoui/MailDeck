@@ -82,65 +82,85 @@ struct Loader {
     pixels: usize,
 }
 impl Loader {
-    fn fetch(&mut self, raw: &str, stop: &AtomicBool) -> Option<(ColorImage, Arc<[u8]>)> {
-        let mut url = parse(raw)?;
+    fn fetch(&mut self, raw: &str, stop: &AtomicBool) -> Download {
+        let mut url = parse(raw).ok_or("Not a public HTTPS URL")?;
         for _ in 0..4 {
-            if stop.load(Ordering::Relaxed)
-                || self.bytes >= 40 * 1024 * 1024
-                || self.pixels >= 24_000_000
-            {
-                return None;
+            if stop.load(Ordering::Relaxed) {
+                return Err("Cancelled".into());
             }
-            let host = url.domain()?;
+            if self.bytes >= 40 * 1024 * 1024 || self.pixels >= 24_000_000 {
+                return Err("Message image budget reached".into());
+            }
+            let host = url.domain().ok_or("Invalid host")?;
             if self.clients.len() >= 16 && !self.clients.contains_key(host) {
-                return None;
+                return Err("Too many image hosts".into());
             }
             let http = self
                 .clients
                 .entry(host.to_owned())
                 .or_insert_with(|| client(host))
-                .as_ref()?;
+                .as_ref()
+                .ok_or("No public IPv4 address or connection unavailable")?;
             if stop.load(Ordering::Relaxed) {
-                return None;
+                return Err("Cancelled".into());
             }
             let response = http
                 .get(url.clone())
                 .header("Accept", "image/png,image/jpeg,image/webp,image/gif")
                 .send()
-                .ok()?;
+                .map_err(|e| {
+                    if e.is_timeout() {
+                        "Timeout"
+                    } else {
+                        "HTTPS request failed"
+                    }
+                })?;
             if response.status().is_redirection() {
                 let next = url
-                    .join(response.headers().get("location")?.to_str().ok()?)
-                    .ok()?;
-                url = parse(next.as_str())?;
+                    .join(
+                        response
+                            .headers()
+                            .get("location")
+                            .and_then(|v| v.to_str().ok())
+                            .ok_or("Missing redirect")?,
+                    )
+                    .map_err(|_| "Invalid redirect")?;
+                url = parse(next.as_str()).ok_or("Redirect blocked by image policy")?;
                 continue;
             }
+            if !response.status().is_success() {
+                return Err(format!("HTTP {}", response.status()));
+            }
             let limit = (40 * 1024 * 1024 - self.bytes).min(10 * 1024 * 1024) as u64;
-            if !response.status().is_success()
-                || response.content_length().is_some_and(|n| n > limit)
-            {
-                return None;
+            if response.content_length().is_some_and(|n| n > limit) {
+                return Err("Image exceeds download budget".into());
             }
             let mut bytes = Vec::new();
             let result = response.take(limit + 1).read_to_end(&mut bytes);
             self.bytes += bytes.len();
-            if result.is_err() || bytes.len() as u64 > limit || stop.load(Ordering::Relaxed) {
-                return None;
+            result.map_err(|_| "Incomplete download")?;
+            if bytes.len() as u64 > limit {
+                return Err("Image exceeds download budget".into());
+            }
+            if stop.load(Ordering::Relaxed) {
+                return Err("Cancelled".into());
             }
             let image = crate::assets::remote(bytes.clone())?;
             if self.pixels + image.pixels.len() > 24_000_000 {
-                return None;
+                return Err("Message exceeds 24 MP of image previews".into());
             }
             self.pixels += image.pixels.len();
-            return Some((image, bytes.into()));
+            return Ok((image, bytes.into()));
         }
-        None
+        Err("Too many redirects".into())
     }
 }
 
-type ResultImage = (String, Option<(ColorImage, Arc<[u8]>)>);
+type Download = Result<(ColorImage, Arc<[u8]>), String>;
+type ResultImage = (String, Download);
 #[derive(Default)]
 pub struct Images {
+    pub failures: Vec<(String, String)>,
     pub enabled: bool,
     pub consented: bool,
     pub sources: crate::browser::Sources,
@@ -189,6 +209,7 @@ impl Images {
         self.rx = None;
     }
     pub fn show(&mut self, mut urls: Vec<String>, ctx: &Context) {
+        self.failures.clear();
         self.enabled = true;
         self.consented = true;
         self.total = urls.len();
@@ -228,12 +249,15 @@ impl Images {
         if let Some(rx) = &self.rx {
             while let Ok((url, image)) = rx.try_recv() {
                 self.done += 1;
-                if let Some((image, bytes)) = image {
-                    self.sources.insert(url.clone(), bytes);
-                    self.textures.insert(
-                        url,
-                        ctx.load_texture("Newsletter image", image, TextureOptions::LINEAR),
-                    );
+                match image {
+                    Err(reason) => self.failures.push((url, reason)),
+                    Ok((image, bytes)) => {
+                        self.sources.insert(url.clone(), bytes);
+                        self.textures.insert(
+                            url,
+                            ctx.load_texture("Newsletter image", image, TextureOptions::LINEAR),
+                        );
+                    }
                 }
             }
         }

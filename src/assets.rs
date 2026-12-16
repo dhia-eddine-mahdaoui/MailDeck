@@ -61,13 +61,13 @@ fn collect(raw: &[u8]) -> Vec<Asset> {
     assets
 }
 
-pub fn remote(bytes: Vec<u8>) -> Option<egui::ColorImage> {
-    let format = image::guess_format(&bytes).ok()?;
+pub fn remote(bytes: Vec<u8>) -> Result<egui::ColorImage, &'static str> {
+    let format = image::guess_format(&bytes).map_err(|_| "Response is not a recognized image")?;
     if !matches!(
         format,
         ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP
     ) {
-        return None;
+        return Err("Unsupported format. Use PNG, JPEG, GIF or WebP");
     }
     decode_sized(
         &Asset {
@@ -77,7 +77,6 @@ pub fn remote(bytes: Vec<u8>) -> Option<egui::ColorImage> {
         },
         true,
     )
-    .ok()
 }
 
 fn decode(asset: &Asset) -> Result<egui::ColorImage, &'static str> {
@@ -87,8 +86,9 @@ fn decode(asset: &Asset) -> Result<egui::ColorImage, &'static str> {
 fn decode_sized(asset: &Asset, thumbnail: bool) -> Result<egui::ColorImage, &'static str> {
     let invalid = "Invalid image or decoder memory limit exceeded.";
     let mut limits = Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
+    let side = if thumbnail { 8192 } else { 4096 };
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
     limits.max_alloc = Some(64 * 1024 * 1024);
     let reader = || {
         let mut reader = ImageReader::with_format(Cursor::new(&asset.bytes), asset.format);
@@ -99,10 +99,14 @@ fn decode_sized(asset: &Asset, thumbnail: bool) -> Result<egui::ColorImage, &'st
     let pixels = u64::from(w) * u64::from(h);
     let max = if thumbnail { 16_000_000 } else { MAX_PIXELS };
     if w == 0 || h == 0 || pixels > max {
-        return Err("Preview limited to 4 megapixels and 4096 pixels per side.");
+        return Err(if thumbnail {
+            "Image exceeds 16 MP or 8192 px per side"
+        } else {
+            "Preview limited to 4 megapixels and 4096 pixels per side."
+        });
     }
     let image = reader().decode().map_err(|_| invalid)?;
-    let rgba = if pixels > MAX_PIXELS {
+    let rgba = if pixels > MAX_PIXELS || (thumbnail && w.max(h) > 4096) {
         image.thumbnail(2048, 2048)
     } else {
         image

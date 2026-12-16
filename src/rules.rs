@@ -150,6 +150,34 @@ pub fn check(html: &str, cids: &[String]) -> Vec<Finding> {
                 CLASSIC,
             );
         }
+        if style.contains("gradient(")
+            || style.contains("text-shadow:")
+            || style.contains("box-shadow:")
+        {
+            report(
+                line,
+                true,
+                "outlook-effects",
+                "Outlook may lose a gradient or shadow",
+                "Check text contrast without the effect. Use a solid background on a table cell behind the caption or include the fade in the artwork.",
+                3,
+            );
+        }
+        if tag
+            .as_ref()
+            .is_some_and(|t| matches!(t.name.0.as_slice(), b"a" | b"div" | b"span"))
+            && style.contains("background")
+            && style.contains("url(")
+        {
+            report(
+                line,
+                true,
+                "outlook-overlay",
+                "A separate background layer can disappear",
+                "If this layer darkens an image, merge the fade into the artwork or put the live caption on a solid table cell. Check the Outlook fallback test.",
+                3,
+            );
+        }
         if style.contains("url(")
             && (style.contains("https://")
                 || style.contains("http://")
