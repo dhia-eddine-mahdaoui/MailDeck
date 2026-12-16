@@ -350,6 +350,10 @@ fn document(html: &str, sources: &Sources, profile: usize) -> Result<String, &'s
 }
 
 static PROCESS: Mutex<()> = Mutex::new(());
+pub fn preview(html: &str, i: usize) -> Result<(image::RgbaImage, bool), &'static str> {
+    render(&document(html, &Sources::new(), i)?, WIDTH[i] as u32)
+}
+
 fn engine() -> Option<PathBuf> {
     ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
         .into_iter()

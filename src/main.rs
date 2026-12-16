@@ -6,6 +6,7 @@ mod evidence;
 mod import;
 mod inbox;
 mod mailtm;
+mod mcp;
 #[cfg(test)]
 mod regression;
 mod remote;
@@ -428,6 +429,12 @@ impl eframe::App for App {
     }
 }
 fn main() -> eframe::Result {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--mcp") {
+        if mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()).is_err() {
+            std::process::exit(1)
+        }
+        return Ok(());
+    }
     let mut rgba = Vec::new();
     for y in 0i32..64 {
         for x in 0i32..64 {

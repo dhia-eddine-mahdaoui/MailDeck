@@ -70,7 +70,7 @@ fn client(host: &str) -> Option<Client> {
         .resolve_to_addrs(host, &addresses)
         .timeout(Duration::from_secs(12))
         .connect_timeout(Duration::from_secs(5))
-        .user_agent("MailDeck/0.5")
+        .user_agent(concat!("MailDeck/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()
 }

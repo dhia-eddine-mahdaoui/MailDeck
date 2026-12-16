@@ -1,6 +1,7 @@
 [package]
 name = "maildeck"
-version = "0.7.1"
+version = "0.8.0"
+license = "MIT"
 edition = "2024"
 rust-version = "1.91"
 

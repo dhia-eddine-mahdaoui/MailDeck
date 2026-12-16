@@ -190,7 +190,7 @@ pub fn create() -> Result<Box<dyn Provider>> {
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(12))
-        .user_agent("MailDeck/0.3")
+        .user_agent(concat!("MailDeck/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|_| NETWORK)?;
     let mut api = MailTm {

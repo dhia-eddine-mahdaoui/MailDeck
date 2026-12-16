@@ -646,7 +646,7 @@ impl App {
             });
         self.settings_ui(ctx);
         Window::new("About MailDeck").open(&mut self.about).default_width(390.).show(ctx, |ui| {
-            ui.label("MailDeck 0.4   /   Newsletter QA");
+            ui.label(concat!("MailDeck ",env!("CARGO_PKG_VERSION"),"   /   Newsletter QA"));
             ui.separator();
             ui.label("Browser previews use local Chromium with selected CSS rules. Only captures show actual client output. View → Captures only hides all browser previews.");
             ui.label("Imported screenshots are supplied by you. They are not independently verified.");
