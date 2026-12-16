@@ -181,9 +181,9 @@ impl App {
                             });
                         }
                         2 => {
-                            ui.label("Remote images stay blocked.");
+                            ui.label("Remote images are blocked until you enable Show images for a newsletter.");
                             ui.label("The optional temporary inbox contacts Mail.tm only after you create an address. It never uploads local documents.");
-                            small(ui, "MailDeck reads messages and screenshots locally. The preview does not run scripts or request external images.");
+                            small(ui, "MailDeck reads messages and screenshots locally. Scripts stay disabled. Image hosts may record requests when Show images is on.");
                             ui.add_space(10.);
                             ui.label("Recent files");
                             small(ui, "File paths stay in memory until you close MailDeck. Clearing this list keeps your files and open messages.");

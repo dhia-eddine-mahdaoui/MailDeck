@@ -332,7 +332,7 @@ impl App {
                                 } else if captured {
                                     "User-supplied screenshot. Origin unverified."
                                 } else {
-                                    "Simplified Rust layout. No client engine or network access."
+                                    "Simplified Rust layout. Remote images are optional."
                                 }
                             ));
                         click.context_menu(|ui| {
@@ -523,6 +523,7 @@ impl App {
                                             classic: i == 0,
                                             highlight,
                                             images: d.textures.as_ref().unwrap(),
+                                            remote: d.remote.visible(),
                                         },
                                     );
                                     if reveal && let Some(r) = ui.data(|d| d.get_temp::<Rect>(id)) {

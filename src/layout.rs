@@ -7,6 +7,7 @@ pub struct Options<'a> {
     pub dark: bool,
     pub classic: bool,
     pub highlight: Option<usize>,
+    pub remote: Option<&'a std::collections::HashMap<String, egui::TextureHandle>>,
     pub images: &'a std::collections::HashMap<String, egui::TextureHandle>,
 }
 
@@ -47,6 +48,7 @@ struct Node {
     rule_top: Option<C>,
     rule_bottom: Option<C>,
     bg_src: String,
+    cover: bool,
     ratio: Option<f32>,
 }
 fn px(s: &str) -> Option<f32> {
@@ -90,6 +92,7 @@ fn spacing(a: &mut [f32; 4], suffix: &str, value: &str) {
 impl Node {
     fn style(&mut self, k: &str, v: &str) {
         match k {
+            "background-size" => self.cover = v == "cover",
             "font-family" => {
                 self.serif = Some(v.contains("georgia") || v.contains("times") || v == "serif")
             }
@@ -151,6 +154,28 @@ fn close(stack: &mut Vec<Node>) {
     }
 }
 impl Layout {
+    pub fn image_urls(&self) -> Vec<String> {
+        fn visit(node: &Node, urls: &mut Vec<String>) {
+            if node.hidden || urls.len() >= 64 {
+                return;
+            }
+            for url in [&node.src, &node.bg_src] {
+                if urls.len() < 64 && crate::remote::parse(url).is_some() && !urls.contains(url) {
+                    urls.push(url.clone())
+                }
+            }
+            for child in &node.children {
+                visit(child, urls);
+            }
+        }
+        let mut urls = Vec::new();
+        visit(&self.0, &mut urls);
+        for node in [&self.1, &self.2].into_iter().flatten() {
+            visit(node, &mut urls)
+        }
+        urls
+    }
+
     pub fn parse(html: &str, plain: &str) -> Self {
         let rules = crate::responsive::Rules::parse(html);
         let root = Self::tree(html, plain, &rules, 640.);
@@ -258,7 +283,17 @@ impl Layout {
                             n.style(css, &v.to_ascii_lowercase())
                         }
                     }
-                    for part in attr("style").unwrap_or("").to_ascii_lowercase().split(';') {
+                    for part in attr("style").unwrap_or("").split(';') {
+                        // Only normalize CSS keywords. URL paths and signed queries are case-sensitive.
+                        let lower = part.to_ascii_lowercase();
+                        if let Some((key, _)) = lower.split_once(':')
+                            && matches!(key.trim(), "background" | "background-image")
+                            && let Some(start) = lower.find("url(")
+                            && let Some((url, _)) = part[start + 4..].split_once(')')
+                        {
+                            n.bg_src = url.trim().trim_matches(['\'', '"']).to_owned();
+                        }
+                        let part = lower.as_str();
                         if let Some((k, v)) = part.split_once(':') {
                             n.style(k.trim(), v.trim_end_matches("!important").trim())
                         }
@@ -427,7 +462,11 @@ fn columns(cells: &[Node], width: f32, scale: f32) -> Vec<f32> {
 impl Renderer<'_> {
     fn local(&self, url: &str) -> Option<&egui::TextureHandle> {
         let key = url.split(['?', '#']).next()?.rsplit('/').next()?;
-        self.o.images.get(url).or_else(|| self.o.images.get(key))
+        self.o
+            .images
+            .get(url)
+            .or_else(|| self.o.images.get(key))
+            .or_else(|| self.o.remote?.get(url))
     }
     fn tone(&self, c: C) -> C {
         if !self.o.dark {
@@ -676,11 +715,16 @@ impl Renderer<'_> {
             && let Some(t) = self.local(&n.bg_src)
         {
             let mut mesh = egui::Mesh::with_texture(t.id());
-            mesh.add_rect_with_uv(
-                rect,
-                Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                C::WHITE,
-            );
+            let mut uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
+            if n.cover && rect.is_positive() {
+                let size = t.size_vec2();
+                let ratio = (rect.width() / rect.height()) / (size.x / size.y);
+                uv = Rect::from_center_size(
+                    pos2(0.5, 0.5),
+                    vec2(ratio.min(1.), ratio.recip().min(1.)),
+                );
+            }
+            mesh.add_rect_with_uv(rect, uv, C::WHITE);
             self.p.set(photo, Shape::mesh(mesh));
         }
         if let Some(c) = n.border {

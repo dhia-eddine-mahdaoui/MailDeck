@@ -115,6 +115,7 @@ impl App {
                 ] {
                     act!(ui, name, self.tab = tab);
                 }
+                self.image_toggle(ui);
                 ui.checkbox(&mut self.prefs.dark, "Dark interface");
             });
             ui.menu_button("Compare", |ui| {
@@ -306,15 +307,61 @@ impl App {
                 if tool(ui, "\u{e8a0}", "Toggle inspector   Ctrl+I") {
                     self.prefs.inspector = !self.prefs.inspector;
                 }
-                if ui.available_width() > 216. {
-                    ui.label(format!(
-                        "{}   ·   Remote images blocked",
+                if ui.available_width() > 110. {
+                    self.image_toggle(ui);
+                }
+                if ui.available_width() > 105. {
+                    let online = self.docs.iter().any(|d| d.remote.enabled);
+                    ui.label(if online && !self.inbox.online() {
+                        "Online"
+                    } else {
                         self.inbox.status()
-                    ));
-                    ui.colored_label(GREEN, "●");
+                    });
+                    ui.colored_label(if online { ACCENT } else { GREEN }, "●");
                 }
             });
         });
+    }
+    fn network_status(&self) -> String {
+        let online = self.docs.iter().any(|d| d.remote.enabled);
+        let service = if online && !self.inbox.online() {
+            "Online"
+        } else {
+            self.inbox.status()
+        };
+        format!("{service}  ·  {}", self.docs[self.active].remote.status())
+    }
+    fn image_toggle(&mut self, ui: &mut Ui) {
+        let doc = &mut self.docs[self.active];
+        let mut show = doc.remote.enabled;
+        if !ui
+            .checkbox(&mut show, "Show images")
+            .on_hover_text("Load linked images for this newsletter. Image hosts can record opens.")
+            .changed()
+        {
+            return;
+        }
+        if !show {
+            doc.remote.hide();
+            return;
+        }
+        let urls = doc.layout.image_urls();
+        if urls.is_empty() {
+            self.status =
+                "No linked HTTPS images found. Local images already display automatically.".into();
+            return;
+        }
+        if doc.remote.consented
+            || confirm(
+                "Go online to show images?",
+                &format!(
+                    "This newsletter will no longer be offline. MailDeck will request up to {} images from external servers. They can see your IP address and may record that you opened the email.\n\nAllow for this newsletter until you close it?",
+                    urls.len()
+                ),
+            )
+        {
+            doc.remote.show(urls, ui.ctx());
+        }
     }
     fn step_zoom(&mut self, dir: f32) {
         let current = if self.prefs.zoom == 0. {
@@ -522,10 +569,7 @@ impl App {
                         ui.label(format!("Line {line}"));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        small(
-                            ui,
-                            format!("{}  ·  Remote images blocked", self.inbox.status()),
-                        );
+                        small(ui, self.network_status());
                         ui.separator();
                         small(
                             ui,

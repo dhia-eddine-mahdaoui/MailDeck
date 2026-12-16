@@ -278,7 +278,7 @@ impl App {
             ui.separator();
             ui.add_space(6.);
             ui.label(strong("Privacy"));
-            ui.label("Mail.tm receives and stores messages sent to this address. Use non-sensitive test data only. Local newsletters stay on this PC and remote images stay blocked.");
+            ui.label("Mail.tm receives and stores messages sent to this address. Use non-sensitive test data only. Local newsletters stay on this PC and remote images are blocked by default.");
             small(
                 ui,
                 "MailDeck requests deletion when you delete the inbox or exit normally. A crash or network failure can leave the mailbox on Mail.tm.",

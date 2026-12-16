@@ -61,7 +61,30 @@ fn collect(raw: &[u8]) -> Vec<Asset> {
     assets
 }
 
+pub fn remote(bytes: Vec<u8>) -> Option<egui::ColorImage> {
+    let format = image::guess_format(&bytes).ok()?;
+    if !matches!(
+        format,
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP
+    ) {
+        return None;
+    }
+    decode_sized(
+        &Asset {
+            label: String::new(),
+            bytes,
+            format,
+        },
+        true,
+    )
+    .ok()
+}
+
 fn decode(asset: &Asset) -> Result<egui::ColorImage, &'static str> {
+    decode_sized(asset, false)
+}
+
+fn decode_sized(asset: &Asset, thumbnail: bool) -> Result<egui::ColorImage, &'static str> {
     let invalid = "Invalid image or decoder memory limit exceeded.";
     let mut limits = Limits::default();
     limits.max_image_width = Some(4096);
@@ -73,10 +96,19 @@ fn decode(asset: &Asset) -> Result<egui::ColorImage, &'static str> {
         reader
     };
     let (w, h) = reader().into_dimensions().map_err(|_| invalid)?;
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+    let pixels = u64::from(w) * u64::from(h);
+    let max = if thumbnail { 16_000_000 } else { MAX_PIXELS };
+    if w == 0 || h == 0 || pixels > max {
         return Err("Preview limited to 4 megapixels and 4096 pixels per side.");
     }
-    let rgba = reader().decode().map_err(|_| invalid)?.into_rgba8();
+    let image = reader().decode().map_err(|_| invalid)?;
+    let rgba = if pixels > MAX_PIXELS {
+        image.thumbnail(2048, 2048)
+    } else {
+        image
+    }
+    .into_rgba8();
+    let (w, h) = rgba.dimensions();
     Ok(egui::ColorImage::from_rgba_unmultiplied(
         [w as usize, h as usize],
         rgba.as_raw(),

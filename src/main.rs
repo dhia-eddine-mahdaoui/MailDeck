@@ -6,6 +6,7 @@ mod inbox;
 mod mailtm;
 #[cfg(test)]
 mod regression;
+mod remote;
 mod report;
 mod rules;
 mod structure;
@@ -42,6 +43,7 @@ struct Doc {
     msg: Message,
     layout: layout::Layout,
     sample: bool,
+    remote: remote::Images,
     textures: Option<HashMap<String, TextureHandle>>,
     path: Option<PathBuf>,
     reviewed: Vec<usize>,
@@ -74,6 +76,7 @@ impl Doc {
             structure: structure::summarize(&msg.html),
             layout: layout::Layout::parse(&msg.html, &msg.plain),
             sample: false,
+            remote: Default::default(),
             textures: None,
             path: None,
             reviewed: vec![],
@@ -358,6 +361,9 @@ impl eframe::App for App {
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.inbox_events(ctx);
+        for doc in &mut self.docs {
+            doc.remote.poll(ctx);
+        }
         if let Some((idx, rx)) = self.loading.take() {
             match rx.try_recv() {
                 Ok(Ok(doc)) => {
