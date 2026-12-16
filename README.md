@@ -57,4 +57,4 @@ Run `maildeck.exe --mcp` through a compatible client. [Set up Claude Code or ano
 - Your MCP host may share text and pixels with a model provider. Keep confidential material out of cloud sessions.
 - Use synthetic data in issues and contributions. Review screenshots, exports and Git history before sharing.
 
-[Build and test](docs/guide.md#build-and-test) · [License and third-party notices](docs/notices.md)
+[Edit the film](studio/README.md) · [Build and test](docs/guide.md#build-and-test) · [License and third-party notices](docs/notices.md)
