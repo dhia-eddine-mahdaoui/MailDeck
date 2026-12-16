@@ -19,8 +19,8 @@
     <img src="docs/media/maildeck.gif" width="800" alt="MailDeck follows a contrast warning to line 8, shows a simulated Claude Code repair, and rechecks the corrected email.">
   </a>
   <br>
-  <a href="https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4"><strong>▶ Watch the full walkthrough with sound</strong></a>
-  &nbsp; · &nbsp; 1:23 &nbsp; · &nbsp; 1080p
+  <a href="https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4"><strong>↓ Download the walkthrough with sound</strong></a>
+  &nbsp; · &nbsp; MP4 &nbsp; · &nbsp; 1:23 &nbsp; · &nbsp; 1080p &nbsp; · &nbsp; 46 MB
 </p>
 
 ## Follow the bug
@@ -40,7 +40,9 @@ The Signal newsletter relies on a gradient to keep the event time readable. When
 + background-color: #191631;
 ```
 
-In the film, [open the warning at 0:17](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=17), [follow the simulated Claude Code session at 0:43](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=43), or [skip to the retest at 1:07](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=67). The terminal reenacts a repair using real MailDeck inspection results and local previews.
+**In the video** &nbsp; 0:17 · Find the line &nbsp; / &nbsp; 0:43 · Repair with Claude Code &nbsp; / &nbsp; 1:07 · Retest
+
+The simulated Claude Code session uses real MailDeck findings and local previews.
 
 > [!IMPORTANT]
 > Automatic previews use local Chromium. The Outlook fallback deliberately removes effects to reveal fragile designs. For proof of what an inbox displayed, [capture the actual client](docs/guide.md#real-client-captures).
