@@ -91,3 +91,20 @@ fn compact_workspaces() {
         }
     }
 }
+
+#[test]
+fn captures_only_skips_missing_simulations() {
+    let ctx = Context::default();
+    fonts(&ctx);
+    let mut app = App {
+        prefs: Prefs::default(),
+        captures_only: true,
+        ..Default::default()
+    };
+    let size = vec2(1660., 960.);
+    frame(&mut app, &ctx, vec![], size);
+    assert!(app.docs[0].textures.is_none());
+    app.captures_only = false;
+    frame(&mut app, &ctx, vec![], size);
+    assert!(app.docs[0].textures.is_some());
+}

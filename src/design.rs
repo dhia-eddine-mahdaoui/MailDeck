@@ -40,6 +40,17 @@ pub fn fonts(ctx: &Context) {
         }
         f.families.insert(family, fall);
     }
+    for name in ["tahoma", "arial", "segoeui", "seguisym", "Nirmala"] {
+        if let Ok(bytes) = std::fs::read(format!(r"C:\Windows\Fonts\{name}.ttf")) {
+            f.font_data
+                .insert(name.into(), FontData::from_owned(bytes).into());
+            for fonts in f.families.values_mut() {
+                if !fonts.iter().any(|n| n == name) {
+                    fonts.push(name.into());
+                }
+            }
+        }
+    }
     ctx.set_fonts(f);
 }
 pub fn style(dark: bool) -> Style {

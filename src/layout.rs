@@ -10,7 +10,13 @@ pub struct Options<'a> {
     pub images: &'a std::collections::HashMap<String, egui::TextureHandle>,
 }
 
-pub struct Layout(Node);
+use crate::shaping;
+pub struct Layout(
+    Node,
+    Option<Box<Node>>,
+    Option<Box<Node>>,
+    std::cell::RefCell<shaping::Cache>,
+);
 #[derive(Default)]
 struct Node {
     tag: String,
@@ -30,6 +36,18 @@ struct Node {
     width: Option<f32>,
     height: Option<f32>,
     hidden: bool,
+    rtl: Option<bool>,
+    bold: Option<bool>,
+    line_height: Option<f32>,
+    clamp: Option<usize>,
+    pct: Option<f32>,
+    max_width: Option<f32>,
+    block: bool,
+    border: Option<C>,
+    rule_top: Option<C>,
+    rule_bottom: Option<C>,
+    bg_src: String,
+    ratio: Option<f32>,
 }
 fn px(s: &str) -> Option<f32> {
     s.trim()
@@ -81,10 +99,37 @@ impl Node {
             }
             "background" | "background-color" => self.bg = color(v),
             "color" => self.fg = color(v),
-            "width" => self.width = px(v),
+            "width" => {
+                self.width = px(v);
+                self.pct = v.strip_suffix('%').and_then(px).map(|x| x.min(100.) / 100.);
+            }
+            "max-width" => self.max_width = px(v),
+            "font-weight" => {
+                self.bold = Some(v == "bold" || v.parse::<u16>().is_ok_and(|x| x >= 600))
+            }
+            "line-height" => {
+                self.line_height = v
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .map(|n| n.clamp(1., 3.))
+            }
+            "direction" => self.rtl = Some(v == "rtl"),
+            "-webkit-line-clamp" | "line-clamp" => {
+                self.clamp = v.parse::<usize>().ok().filter(|x| *x > 0)
+            }
+            "border" => self.border = v.split_whitespace().find_map(color),
+            "border-top" => self.rule_top = v.split_whitespace().find_map(color),
+            "border-bottom" => self.rule_bottom = v.split_whitespace().find_map(color),
+            "aspect-ratio" => {
+                self.ratio = v
+                    .split_once('/')
+                    .and_then(|(a, b)| Some(px(b)? / px(a)?.max(1.)))
+            }
+            "display" if v == "block" => self.block = true,
             "height" => self.height = px(v),
             "border-radius" => self.radius = px(v).unwrap_or_default(),
-            "text-align" => {
+            "text-align" if v != "justify" => {
                 self.align = Some(match v {
                     "center" => 0.5,
                     "right" => 1.,
@@ -107,7 +152,20 @@ fn close(stack: &mut Vec<Node>) {
 }
 impl Layout {
     pub fn parse(html: &str, plain: &str) -> Self {
+        let rules = crate::responsive::Rules::parse(html);
+        let root = Self::tree(html, plain, &rules, 640.);
+        let mobile = |w| {
+            if html.to_ascii_lowercase().contains("@media") {
+                Some(Box::new(Self::tree(html, plain, &rules, w)))
+            } else {
+                None
+            }
+        };
+        Self(root, mobile(360.), mobile(390.), Default::default())
+    }
+    fn tree(html: &str, plain: &str, rules: &crate::responsive::Rules, viewport: f32) -> Node {
         let mut stack = vec![Node::default()];
+        let mut classes = vec![String::new()];
         if html.trim().is_empty() {
             for (i, s) in plain.lines().take(2000).enumerate() {
                 stack[0].children.push(Node {
@@ -117,7 +175,7 @@ impl Layout {
                     ..Default::default()
                 });
             }
-            return Self(stack.pop().unwrap());
+            return stack.pop().unwrap();
         }
         let html = &html[..html.floor_char_boundary(html.len().min(2_000_000))];
         let lines: Vec<_> = html
@@ -171,6 +229,25 @@ impl Layout {
                         _ => {}
                     }
                     n.hidden |= attr("hidden").is_some();
+                    if matches!(&*n.tag, "strong" | "b") {
+                        n.bold = Some(true)
+                    }
+                    n.bg_src = attr("background").unwrap_or_default().into();
+                    if let Some(dir) = attr("dir") {
+                        n.rtl = Some(dir.eq_ignore_ascii_case("rtl"));
+                    }
+                    let class = attr("class")
+                        .unwrap_or_default()
+                        .chars()
+                        .take(256)
+                        .collect::<String>();
+                    let mut selectors = class.clone();
+                    if n.tag == "img" {
+                        for parent in classes.iter().rev().take(4) {
+                            selectors.push(' ');
+                            selectors.push_str(parent);
+                        }
+                    }
                     for (key, css) in [
                         ("width", "width"),
                         ("height", "height"),
@@ -185,6 +262,9 @@ impl Layout {
                         if let Some((k, v)) = part.split_once(':') {
                             n.style(k.trim(), v.trim_end_matches("!important").trim())
                         }
+                    }
+                    for (k, v) in rules.declarations(&n.tag, &selectors, viewport) {
+                        n.style(k, &v.to_ascii_lowercase());
                     }
                     let void = t.self_closing
                         || matches!(
@@ -204,8 +284,10 @@ impl Layout {
                                 | "track"
                                 | "wbr"
                         );
+                    classes.push(class);
                     stack.push(n);
                     if void {
+                        classes.pop();
                         close(&mut stack)
                     }
                 }
@@ -215,6 +297,7 @@ impl Layout {
                         .rposition(|n| n.tag.as_bytes() == t.name.0 && !n.tag.is_empty())
                     {
                         while stack.len() > i {
+                            classes.pop();
                             close(&mut stack)
                         }
                     }
@@ -241,13 +324,20 @@ impl Layout {
         while stack.len() > 1 {
             close(&mut stack)
         }
-        Self(stack.pop().unwrap())
+        stack.pop().unwrap()
     }
 
     pub fn draw(&self, ui: &mut egui::Ui, opts: Options<'_>) -> Option<usize> {
         let start = ui.next_widget_position();
         let w = opts.width * opts.scale;
+        let root = match opts.width as usize {
+            360 => self.1.as_deref(),
+            390 => self.2.as_deref(),
+            _ => None,
+        }
+        .unwrap_or(&self.0);
         let mut renderer = Renderer {
+            cache: &mut self.3.borrow_mut(),
             p: ui.painter().clone(),
             hit: None,
             mark: None,
@@ -257,11 +347,14 @@ impl Layout {
         let paper = renderer.p.add(Shape::Noop);
         let h = renderer
             .paint(
-                &self.0,
+                root,
                 start,
                 w,
                 Text {
                     size: 16.,
+                    rtl: false,
+                    bold: false,
+                    line: 1.35,
                     serif: false,
                     fg: C::from_rgb(37, 40, 44),
                     align: 0.,
@@ -293,19 +386,49 @@ impl Layout {
 
 #[derive(Clone, Copy)]
 struct Text {
+    rtl: bool,
+    bold: bool,
+    line: f32,
     size: f32,
     serif: bool,
     fg: C,
     align: f32,
 }
 struct Renderer<'a> {
+    cache: &'a mut shaping::Cache,
     p: egui::Painter,
     o: Options<'a>,
     hit: Option<usize>,
     mark: Option<Rect>,
     mouse: Option<egui::Pos2>,
 }
+fn columns(cells: &[Node], width: f32, scale: f32) -> Vec<f32> {
+    let sizes = cells
+        .iter()
+        .map(|c| c.pct.map(|v| v * width).or(c.width.map(|v| v * scale)))
+        .collect::<Vec<_>>();
+    let used: f32 = sizes.iter().flatten().sum();
+    let free = sizes.iter().filter(|w| w.is_none()).count().max(1) as f32;
+    let fallback = if used >= width {
+        width / cells.len() as f32
+    } else {
+        (width - used) / free
+    };
+    let mut result = sizes
+        .into_iter()
+        .map(|w| w.unwrap_or(fallback).max(1.))
+        .collect::<Vec<_>>();
+    let factor = width / result.iter().sum::<f32>();
+    for cell in &mut result {
+        *cell *= factor;
+    }
+    result
+}
 impl Renderer<'_> {
+    fn local(&self, url: &str) -> Option<&egui::TextureHandle> {
+        let key = url.split(['?', '#']).next()?.rsplit('/').next()?;
+        self.o.images.get(url).or_else(|| self.o.images.get(key))
+    }
     fn tone(&self, c: C) -> C {
         if !self.o.dark {
             return c;
@@ -314,11 +437,18 @@ impl Renderer<'_> {
         C::from_rgb(f(c.r()), f(c.g()), f(c.b()))
     }
     fn paint(&mut self, n: &Node, start: egui::Pos2, available: f32, parent: Text) -> f32 {
+        if n.hidden {
+            return 0.;
+        }
         let s = self.o.scale;
         let link = n.tag == "a";
-        let button = link && n.bg.is_some();
+        let button = link && (n.bg.is_some() || n.border.is_some());
         let classic = button && self.o.classic;
+        let rtl = n.rtl.unwrap_or(parent.rtl || shaping::rtl(&n.text));
         let text = Text {
+            rtl,
+            bold: n.bold.unwrap_or(parent.bold),
+            line: n.line_height.unwrap_or(parent.line),
             size: n
                 .vw
                 .map(|x| x * self.o.width / 100.)
@@ -326,7 +456,11 @@ impl Renderer<'_> {
                 .unwrap_or(parent.size)
                 .clamp(7., 88.),
             serif: n.serif.unwrap_or(parent.serif),
-            align: n.align.unwrap_or(parent.align),
+            align: n.align.unwrap_or(if parent.rtl != rtl {
+                if rtl { 1. } else { 0. }
+            } else {
+                parent.align
+            }),
             fg: if classic {
                 C::from_rgb(39, 92, 166)
             } else {
@@ -340,7 +474,16 @@ impl Renderer<'_> {
             n.pad.map(|x| x * s)
         };
         let room = (available - ml - mr).max(1.);
-        let mut w = n.width.map_or(room, |x| (x * s).min(room)).max(1.);
+        let base = if n.tag == "td" || n.tag == "th" {
+            room
+        } else {
+            n.pct.map_or(room, |pct| room * pct)
+        };
+        let mut w = n
+            .width
+            .map_or(base, |x| (x * s).min(room))
+            .min(n.max_width.map_or(room, |m| m * s))
+            .max(1.);
         let font = FontId::new(
             text.size * s,
             if text.serif {
@@ -350,7 +493,28 @@ impl Renderer<'_> {
             },
         );
         let image = n.tag == "img";
-        let galley = (!image && !n.text.is_empty()).then(|| {
+        let shaped = (!image
+            && !n.text.is_empty()
+            && (rtl
+                || n.text
+                    .chars()
+                    .any(|c| matches!(c,'\u{590}'..='\u{1fff}'|'\u{2e80}'..='\u{feff}'))))
+        .then(|| {
+            self.cache.shape(
+                &self.p,
+                &n.text.chars().take(8192).collect::<String>(),
+                shaping::Style {
+                    size: text.size * s,
+                    width: (w - pl - pr).max(1.),
+                    line: text.line,
+                    bold: text.bold,
+                    rtl,
+                    align: text.align,
+                    clamp: n.clamp.unwrap_or(usize::MAX),
+                },
+            )
+        });
+        let galley = (!image && !n.text.is_empty() && shaped.is_none()).then(|| {
             self.p.layout(
                 n.text.chars().take(8192).collect(),
                 font,
@@ -364,24 +528,32 @@ impl Renderer<'_> {
         {
             w = w.min(g.size().x + pl + pr)
         }
-        let x = start.x + ml + (room - w) * text.align;
+        if button
+            && n.width.is_none()
+            && let Some(g) = &shaped
+        {
+            w = w.min(g.size.x + pl + pr)
+        }
+        let align = if n.tag == "table" || button || image {
+            parent.align
+        } else {
+            text.align
+        };
+        let x = start.x + ml + (room - w) * align;
         let top = start.y + mt;
         let mut y = top + pt;
         let inner = (w - pl - pr).max(1.);
         let bg = self.p.add(Shape::Noop);
+        let photo = self.p.add(Shape::Noop);
         let previous = self.hit.take();
         if image {
-            let tex = self.o.images.get(&n.src).or_else(|| {
-                n.src
-                    .strip_prefix("./")
-                    .and_then(|name| self.o.images.get(name))
-            });
+            let tex = self.local(&n.src);
             let ratio = tex
                 .map(|t| {
                     let a = t.size_vec2();
                     a.y / a.x
                 })
-                .unwrap_or(0.4);
+                .unwrap_or(n.ratio.unwrap_or(0.4));
             let h = n
                 .height
                 .map_or(inner * ratio, |v| {
@@ -399,15 +571,27 @@ impl Renderer<'_> {
             } else {
                 let p = self.p.with_clip_rect(r);
                 p.rect_filled(r, 0, self.tone(C::from_rgb(230, 234, 234)));
-                p.text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    if n.text.is_empty() {
-                        "Image unavailable"
-                    } else {
-                        &n.text
+                let label = if n.text.is_empty() {
+                    "Image blocked"
+                } else {
+                    &n.text
+                };
+                let shaped = self.cache.shape(
+                    &p,
+                    label,
+                    shaping::Style {
+                        size: 13. * s,
+                        width: (inner - 6.).max(1.),
+                        line: 1.3,
+                        bold: false,
+                        rtl,
+                        align: 0.5,
+                        clamp: 3,
                     },
-                    FontId::proportional(13. * s),
+                );
+                shaped.draw(
+                    &p,
+                    r.center() - shaped.size * 0.5,
                     self.tone(C::from_gray(91)),
                 );
             }
@@ -419,6 +603,10 @@ impl Renderer<'_> {
                 (s, self.tone(n.bg.or(n.fg).unwrap_or(C::from_gray(200)))),
             );
             y += s;
+        } else if let Some(g) = shaped {
+            let pos = pos2(x + pl + (inner - g.size.x).max(0.) * text.align, y);
+            g.draw(&self.p, pos, self.tone(text.fg));
+            y += g.size.y;
         } else if let Some(g) = galley {
             let offset = (inner - g.size().x).max(0.) * text.align;
             let pos = pos2(x + pl + offset, y);
@@ -435,19 +623,47 @@ impl Renderer<'_> {
                 .galley(pos, g, self.tone(text.fg));
         }
         // The first break after text is implicit in this stacked layout.
-        let mut after_text = !n.text.is_empty();
-        for child in &n.children {
-            if child.tag == "br" && after_text {
-                after_text = false;
-                continue;
+        if n.tag == "tr"
+            && n.children.len() > 1
+            && n.children
+                .iter()
+                .all(|c| matches!(&*c.tag, "td" | "th") && !c.block)
+        {
+            let mut cursor = if rtl { x + pl + inner } else { x + pl };
+            let mut row_height = 0f32;
+            let widths = columns(&n.children, inner, s);
+            for (child, cw) in n.children.iter().zip(widths) {
+                if rtl {
+                    cursor -= cw;
+                }
+                row_height = row_height.max(self.paint(child, pos2(cursor, y), cw, text));
+                if !rtl {
+                    cursor += cw;
+                }
             }
-            after_text = !child.text.is_empty();
-            y += self.paint(child, pos2(x + pl, y), inner, text);
+            y += row_height;
+        } else {
+            let mut after_text = !n.text.is_empty();
+            for child in &n.children {
+                if child.tag == "br" && after_text {
+                    after_text = false;
+                    continue;
+                }
+                after_text = !child.text.is_empty();
+                y += self.paint(child, pos2(x + pl, y), inner, text);
+            }
         }
         if n.tag == "br" {
             y += s * text.size
         }
-        let rect = Rect::from_min_size(pos2(x, top), vec2(w, y + pb - top));
+        let mut h = y + pb - top;
+        if n.tag == "td" {
+            h = h.max(n.height.unwrap_or_default() * s);
+        }
+        if n.rule_top.is_some() || n.rule_bottom.is_some() {
+            h = h.max(1.);
+        }
+        let rect = Rect::from_min_size(pos2(x, top), vec2(w, h));
         if let Some(c) = n.bg
             && !classic
         {
@@ -455,6 +671,28 @@ impl Renderer<'_> {
                 bg,
                 Shape::rect_filled(rect, (n.radius * s) as u8, self.tone(c)),
             );
+        }
+        if !n.bg_src.is_empty()
+            && let Some(t) = self.local(&n.bg_src)
+        {
+            let mut mesh = egui::Mesh::with_texture(t.id());
+            mesh.add_rect_with_uv(
+                rect,
+                Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                C::WHITE,
+            );
+            self.p.set(photo, Shape::mesh(mesh));
+        }
+        if let Some(c) = n.border {
+            self.p
+                .rect_stroke(rect, 0, (1., self.tone(c)), egui::StrokeKind::Inside);
+        }
+        if let Some(c) = n.rule_bottom {
+            self.p
+                .hline(rect.x_range(), rect.bottom(), (1., self.tone(c)));
+        }
+        if let Some(c) = n.rule_top {
+            self.p.hline(rect.x_range(), rect.top(), (1., self.tone(c)));
         }
         if n.line > 0 && rect.height() > 0. {
             if self.o.highlight == Some(n.line) {
@@ -484,6 +722,24 @@ mod tests {
         assert_eq!(p.pad, [5., 9., 5., 9.]);
         assert_eq!(p.text, "A & B");
         assert_eq!(p.fg, Some(C::from_rgb(18, 52, 86)));
+    }
+    #[test]
+    fn rtl_columns_stack_at_mobile_widths() {
+        let layout = Layout::parse(
+            "<style>@media only screen and (max-width:480px){.stack{display:block!important;width:100%!important}}</style><table dir='rtl'><tr><td class='stack' width='25%'>أخبار</td><td class='stack' width='75%'>2026</td></tr></table>",
+            "",
+        );
+        let desktop = &layout.0.children[0];
+        assert_eq!(desktop.rtl, Some(true));
+        let cells = &desktop.children[0].children;
+        assert_eq!(columns(cells, 640., 1.), [160., 480.]);
+        assert!(!cells[0].block);
+        for tree in [layout.1.unwrap(), layout.2.unwrap()] {
+            let cells = &tree.children[0].children[0].children;
+            assert_eq!(cells.len(), 2);
+            assert!(cells.iter().all(|c| c.block && c.pct == Some(1.)));
+            assert_eq!(cells[0].text, "أخبار");
+        }
     }
     #[test]
     fn literal() {

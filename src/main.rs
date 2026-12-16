@@ -19,6 +19,8 @@ mod design;
 mod inspect;
 mod layout;
 mod preferences;
+mod responsive;
+mod shaping;
 mod shell;
 mod workspace;
 use design::*;
@@ -159,7 +161,8 @@ struct App {
     sync_pos: f32,
     sync_next: bool,
     reveal: bool,
-    capture: [Option<usize>; 2],
+    captures_only: bool,
+    capture: [u8; 2],
     next_file: Option<PathBuf>,
     about: bool,
     applied: Option<bool>,
@@ -195,7 +198,8 @@ impl Default for App {
             sync_pos: 0.,
             sync_next: false,
             reveal: false,
-            capture: [None; 2],
+            captures_only: false,
+            capture: [63; 2],
             next_file: None,
             about: false,
             applied: None,
@@ -219,7 +223,7 @@ impl App {
             return;
         };
         if let Some(doc) = self.docs.get(index)
-            && (!doc.sample || doc.evidence.hash().is_some() || !doc.reviewed.is_empty())
+            && (!doc.sample || doc.evidence.has_any() || !doc.reviewed.is_empty())
             && !confirm(
                 "Replace newsletter?",
                 "This discards the current message, its reviews and screenshot. Continue?",
@@ -255,7 +259,7 @@ impl App {
         }
         self.compare.refresh(&self.docs);
         self.overlay = Default::default();
-        self.capture[idx] = None;
+        self.capture[idx] = 63;
         self.difflines = [None, None];
         self.sync_pos = 0.;
         self.sync_next = true;

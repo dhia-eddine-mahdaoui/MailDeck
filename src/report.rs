@@ -11,7 +11,7 @@ pub fn audience(mask: u8) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-const NOTICE: &str = "MailDeck 0.3 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
+const NOTICE: &str = "MailDeck 0.4 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
 pub fn build(docs: &[Doc], as_json: bool) -> String {
     // Only static rule strings, generated hashes and counts cross the export boundary.
     let mut data = vec![];
@@ -23,6 +23,15 @@ pub fn build(docs: &[Doc], as_json: bool) -> String {
         let hash = d.evidence.hash();
         let n = d.msg.html.len();
         page.push_str(&format!("<h2>Variant {label} · {n} HTML bytes</h2><code>Message SHA-256 {}<br>Capture SHA-256 {}</code><p>{} findings</p>", d.msg.hash, hash.unwrap_or("None"), d.findings.len()));
+        let mut captures = vec![];
+        for (i, (name, _)) in PROFILES.iter().enumerate() {
+            if let Some(id) = d.evidence.hash_for(i) {
+                page.push_str(&format!(
+                    "<p>Imported screenshot · {name} · <code>{id}</code></p>"
+                ));
+                captures.push(json!({"profile":name,"sha256":id}));
+            }
+        }
         let mut findings = vec![];
         for f in &d.findings {
             let level = if f.high { "High" } else { "Warning" };
@@ -36,7 +45,7 @@ pub fn build(docs: &[Doc], as_json: bool) -> String {
                 escape(f.fix)
             ));
         }
-        data.push(json!({"variant":label,"html_bytes":n,"sha256":d.msg.hash,"user_capture_sha256":hash,"findings":findings}));
+        data.push(json!({"variant":label,"html_bytes":n,"sha256":d.msg.hash,"user_capture_sha256":hash,"imported_screenshots":captures,"findings":findings}));
     }
     if as_json {
         serde_json::to_string_pretty(&json!({"notice":NOTICE,"messages":data})).unwrap()

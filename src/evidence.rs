@@ -22,6 +22,14 @@ const FIELDS: [&str; 10] = [
 
 #[derive(Default)]
 pub struct Evidence {
+    slots: [Slot; crate::PROFILES.len()],
+    selected: usize,
+}
+
+const DOCUMENT_PIXELS: usize = 24_000_000;
+
+#[derive(Default)]
+struct Slot {
     capture: Option<Capture>,
     details: [String; FIELDS.len()],
     error: Option<String>,
@@ -44,7 +52,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn load(path: &Path, ctx: &egui::Context) -> Result<Self, String> {
+    fn load(path: &Path, ctx: &egui::Context, remaining: usize) -> Result<Self, String> {
         const MAX_BYTES: u64 = 24 * 1024 * 1024;
         let mut bytes = Vec::new();
         File::open(path)
@@ -65,6 +73,11 @@ impl Capture {
             return Err(format!(
                 "Choose an image up to 16 megapixels and {max_side} px per side."
             ));
+        }
+        if w as usize * h as usize > remaining {
+            return Err(
+                "This document allows 24 MP across all screenshots. Choose a smaller image.".into(),
+            );
         }
         let mut limits = image::Limits::default();
         limits.max_image_width = Some(w);
@@ -89,6 +102,94 @@ impl Capture {
 }
 
 impl Evidence {
+    pub fn select_profile(&mut self, i: usize) {
+        if i < self.slots.len() && self.selected != i {
+            self.slots[self.selected].pending = None;
+            self.selected = i;
+        }
+    }
+
+    pub fn profile(&self) -> usize {
+        self.selected
+    }
+
+    fn active(&self) -> &Slot {
+        &self.slots[self.selected]
+    }
+
+    pub fn has_any(&self) -> bool {
+        self.slots
+            .iter()
+            .any(|s| s.capture.is_some() || s.details.iter().any(|d| !d.is_empty()))
+    }
+
+    pub fn texture_for(&self, i: usize) -> Option<&egui::TextureHandle> {
+        self.slots.get(i)?.texture()
+    }
+
+    pub fn hash_for(&self, i: usize) -> Option<&str> {
+        self.slots.get(i)?.hash()
+    }
+
+    pub fn label_for(&self, i: usize) -> String {
+        self.slots
+            .get(i)
+            .map_or_else(|| "Unspecified client".into(), Slot::label)
+    }
+
+    pub fn hash(&self) -> Option<&str> {
+        self.hash_for(self.selected)
+    }
+    pub fn texture(&self) -> Option<&egui::TextureHandle> {
+        self.texture_for(self.selected)
+    }
+    pub fn label(&self) -> String {
+        self.label_for(self.selected)
+    }
+
+    fn remaining(&self) -> usize {
+        let used: usize = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != self.selected)
+            .filter_map(|(_, slot)| slot.texture())
+            .map(|tex| tex.size().iter().product::<usize>())
+            .sum();
+        DOCUMENT_PIXELS.saturating_sub(used)
+    }
+
+    pub fn load_file(&mut self, path: &Path, ctx: &egui::Context) {
+        let remaining = self.remaining();
+        self.slots[self.selected].load_file(path, ctx, remaining);
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_label("Client profile")
+            .selected_text(crate::PROFILES[self.selected].0)
+            .show_ui(ui, |ui| {
+                for (i, (name, _)) in crate::PROFILES.iter().enumerate() {
+                    let suffix = if self.texture_for(i).is_some() {
+                        " · imported"
+                    } else {
+                        ""
+                    };
+                    if ui
+                        .selectable_label(i == self.selected, format!("{name}{suffix}"))
+                        .clicked()
+                    {
+                        self.select_profile(i);
+                    }
+                }
+            });
+        let remaining = self.remaining();
+        ui.push_id(("capture", self.selected), |ui| {
+            self.slots[self.selected].ui(ui, remaining)
+        });
+    }
+}
+
+impl Slot {
     pub fn hash(&self) -> Option<&str> {
         self.capture.as_ref().map(|capture| capture.hash.as_str())
     }
@@ -104,18 +205,18 @@ impl Evidence {
         }
     }
 
-    pub fn load_file(&mut self, path: &Path, ctx: &egui::Context) {
+    pub fn load_file(&mut self, path: &Path, ctx: &egui::Context, remaining: usize) {
         self.error = None;
         if self.capture.is_some() {
             self.pending = Some(Pending::Replace(path.to_owned()));
         } else {
             self.pending = None;
-            self.install(path, ctx);
+            self.install(path, ctx, remaining);
         }
     }
 
-    fn install(&mut self, path: &Path, ctx: &egui::Context) {
-        match Capture::load(path, ctx) {
+    fn install(&mut self, path: &Path, ctx: &egui::Context, remaining: usize) {
+        match Capture::load(path, ctx, remaining) {
             Ok(capture) => {
                 if self.capture.is_some() {
                     self.details = Default::default();
@@ -128,7 +229,7 @@ impl Evidence {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    fn ui(&mut self, ui: &mut egui::Ui, remaining: usize) {
         ui.horizontal_wrapped(|ui| {
             ui.strong("Screenshot");
             let choose = if self.capture.is_some() {
@@ -141,7 +242,7 @@ impl Evidence {
                     .add_filter("Screenshot", &["png", "jpg", "jpeg"])
                     .pick_file()
             {
-                self.load_file(&path, ui.ctx());
+                self.load_file(&path, ui.ctx(), remaining);
             }
             let populated = self.capture.is_some() || self.details.iter().any(|s| !s.is_empty());
             if ui
@@ -154,8 +255,8 @@ impl Evidence {
         if let Some(action) = self.pending.take() {
             let confirm = match &action {
                 Pending::Clear => {
-                    ui.label("Remove the screenshot and all capture details?");
-                    "Clear all"
+                    ui.label("Remove the screenshot and details for this profile?");
+                    "Clear profile"
                 }
                 Pending::Replace(path) => {
                     ui.label(format!(
@@ -172,7 +273,7 @@ impl Evidence {
                 if ui.button(confirm).clicked() {
                     match action {
                         Pending::Clear => *self = Self::default(),
-                        Pending::Replace(path) => self.install(&path, ui.ctx()),
+                        Pending::Replace(path) => self.install(&path, ui.ctx(), remaining),
                     }
                 } else {
                     self.pending = Some(action);
@@ -182,7 +283,7 @@ impl Evidence {
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        ui.small("Local PNG or JPEG, up to 24 MiB and 16 MP. Details stay in this session.");
+        ui.small("Local PNG or JPEG, up to 24 MiB and 16 MP. 24 MP total per document. Screenshots and details stay in this session.");
         ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("evidence")
@@ -219,7 +320,7 @@ impl Evidence {
                                     } else {
                                         egui::TextEdit::singleline(value)
                                     };
-                                    cell.add(edit.desired_width(f32::INFINITY))
+                                    cell.add(edit.char_limit(8192).desired_width(f32::INFINITY))
                                         .labelled_by(label.id);
                                 }
                             });
@@ -263,8 +364,8 @@ fn unmatched(a: &Evidence, b: &Evidence) -> Vec<&'static str> {
     [1, 3, 4, 5, 6, 7, 8]
         .into_iter()
         .filter_map(|i| {
-            let left = a.details[i].trim();
-            let right = b.details[i].trim();
+            let left = a.active().details[i].trim();
+            let right = b.active().details[i].trim();
             (left.is_empty() || !left.eq_ignore_ascii_case(right)).then_some(FIELDS[i])
         })
         .collect()
@@ -303,7 +404,7 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn ui(&mut self, ui: &mut egui::Ui, a: &Evidence, b: &Evidence) {
-        let (Some(left), Some(right)) = (&a.capture, &b.capture) else {
+        let (Some(left), Some(right)) = (&a.active().capture, &b.active().capture) else {
             self.diff = None;
             ui.label("Add a screenshot to each side to compare captures.");
             return;
@@ -409,13 +510,49 @@ mod tests {
         assert_eq!(a.label(), "Unspecified client");
         assert_eq!(unmatched(&a, &b).len(), 7);
         for i in [1, 3, 4, 5, 6, 7, 8] {
-            a.details[i] = "Same".into();
-            b.details[i] = " same ".into();
+            a.slots[a.selected].details[i] = "Same".into();
+            b.slots[b.selected].details[i] = " same ".into();
         }
-        b.details[0] = "Other build".into();
+        b.slots[b.selected].details[0] = "Other build".into();
         assert!(unmatched(&a, &b).is_empty());
-        b.details[4] = "Dark".into();
+        b.slots[b.selected].details[4] = "Dark".into();
         assert_eq!(unmatched(&a, &b), ["Theme"]);
+    }
+
+    #[test]
+    fn switching_preserves_captures_and_reclaims_replacement_budget() {
+        let ctx = egui::Context::default();
+        let mut e = Evidence::default();
+        assert!(!e.has_any());
+        for i in 0..crate::PROFILES.len() {
+            e.select_profile(i);
+            assert_eq!(e.profile(), i);
+            assert!(e.texture().is_none());
+            assert_eq!(e.remaining(), DOCUMENT_PIXELS - 4 * i);
+            e.slots[i].details[0] = format!("Build {i}");
+            e.slots[i].capture = Some(Capture {
+                name: "test".into(),
+                hash: format!("{i:064x}"),
+                rgba: None,
+                texture: ctx.load_texture(
+                    "test",
+                    egui::ColorImage::filled([2, 2], egui::Color32::BLACK),
+                    Default::default(),
+                ),
+            });
+            assert_eq!(e.remaining(), DOCUMENT_PIXELS - 4 * i);
+            e.slots[i].pending = Some(Pending::Clear);
+        }
+        e.select_profile(0);
+        assert!(e.has_any());
+        assert!(e.active().pending.is_none());
+        assert_eq!(e.label(), "Build 0");
+        assert_eq!(e.hash(), e.hash_for(0));
+        assert_ne!(e.hash(), e.hash_for(1));
+        e.slots[0] = Slot::default();
+        assert!(e.texture().is_none());
+        assert!(e.texture_for(1).is_some());
+        assert_eq!(e.label_for(1), "Build 1");
     }
 
     #[test]
@@ -435,7 +572,7 @@ mod tests {
     #[test]
     fn replacing_requires_confirmation_and_failed_load_preserves_details() {
         let ctx = egui::Context::default();
-        let mut e = Evidence {
+        let mut e = Slot {
             capture: Some(Capture {
                 name: "original".into(),
                 hash: "0".repeat(64),
@@ -449,12 +586,12 @@ mod tests {
             ..Default::default()
         };
         e.details[0] = "Original client".into();
-        e.load_file(Path::new(""), &ctx);
+        e.load_file(Path::new(""), &ctx, DOCUMENT_PIXELS);
         assert!(e.error.is_none());
         let Some(Pending::Replace(path)) = e.pending.take() else {
             panic!()
         };
-        e.install(&path, &ctx);
+        e.install(&path, &ctx, DOCUMENT_PIXELS);
         assert!(e.error.is_some());
         assert_eq!(e.label(), "Original client");
         assert_eq!(e.capture.unwrap().name, "original");

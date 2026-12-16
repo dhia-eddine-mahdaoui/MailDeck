@@ -397,7 +397,7 @@ impl App {
         });
         if let Some((id, slot)) = choice {
             if self.docs.get(slot).is_some_and(|doc| {
-                !doc.sample || doc.evidence.hash().is_some() || !doc.reviewed.is_empty()
+                !doc.sample || doc.evidence.has_any() || !doc.reviewed.is_empty()
             }) && !confirm(
                 "Replace newsletter?",
                 "Replace this slot and discard its local screenshot and reviews?",

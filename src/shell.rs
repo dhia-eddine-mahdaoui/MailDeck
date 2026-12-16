@@ -125,6 +125,10 @@ impl App {
                     "Screenshot overlay / difference",
                     self.tab = Tab::Overlay
                 );
+                ui.checkbox(&mut self.captures_only, "Captures only")
+                    .on_hover_text(
+                        "Hide simulated layouts. Empty panes need a screenshot from that client.",
+                    );
                 ui.checkbox(&mut self.prefs.sync, "Synchronize scroll");
                 ui.checkbox(&mut self.prefs.night, "Approximate dark email");
             });
@@ -286,6 +290,12 @@ impl App {
                 }
                 self.client_choices(ui)
             });
+            if wide {
+                ui.checkbox(&mut self.captures_only, "Captures only")
+                    .on_hover_text(
+                        "Hide simulated layouts. Empty panes need a screenshot from that client.",
+                    );
+            }
             if wide && tool(ui, "\u{e740}", "Full screen    F11") {
                 self.fullscreen(&ctx)
             }
@@ -404,6 +414,7 @@ impl App {
                     .as_str(),
                 "jpg" | "jpeg" | "png"
             ) {
+                self.docs[self.active].evidence.select_profile(self.client);
                 self.docs[self.active].evidence.load_file(&p, ctx);
                 self.tab = Tab::Evidence;
             } else {
@@ -531,9 +542,9 @@ impl App {
             });
         self.settings_ui(ctx);
         Window::new("About MailDeck").open(&mut self.about).default_width(390.).show(ctx, |ui| {
-            ui.label("MailDeck 0.3   /   Newsletter QA");
+            ui.label("MailDeck 0.4   /   Newsletter QA");
             ui.separator();
-            ui.label("Simulations use a simplified vertical layout with inline styles and viewport presets. Classic Outlook approximates button fallback. Dark mode approximates color inversion. Tables, media queries and client-specific engines are not reproduced.");
+            ui.label("Simulations approximate text, tables, responsive rules and button styles. For visual verification, import a screenshot from the actual client and record its build, theme and viewing conditions.");
             ui.label("Imported screenshots are supplied by you. They are not independently verified.");
         });
     }
