@@ -1,35 +1,55 @@
-<div align="center">
+<h1 align="center">
+  <img src="docs/media/header.svg" width="100%" alt="MailDeck · Newsletter QA for Windows">
+</h1>
 
-# MailDeck
+<p align="center">
+  <strong>Compare newsletter previews, jump to the offending HTML, and check the fix before you send.</strong>
+</p>
 
-**Catch the newsletter bug before your readers do.**
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
+  <a href="#follow-the-bug">Walkthrough</a> &nbsp; · &nbsp;
+  <a href="docs/mcp.md">Claude Code &amp; MCP</a> &nbsp; · &nbsp;
+  <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
+  <a href="LICENSE">MIT license</a>
+</p>
 
-Rust &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; Offline by default &nbsp; · &nbsp; [MIT](LICENSE)
+<p align="center">
+  <a href="https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4">
+    <img src="docs/media/maildeck.gif" width="800" alt="MailDeck follows a contrast warning to line 8, shows a simulated Claude Code repair, and rechecks the corrected email.">
+  </a>
+  <br>
+  <a href="https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4"><strong>▶ Watch the full walkthrough with sound</strong></a>
+  &nbsp; · &nbsp; 1:23 &nbsp; · &nbsp; 1080p
+</p>
 
-[Watch the 83-second walkthrough](docs/media/maildeck.mp4) &nbsp; / &nbsp; [Quick start](#quick-start) &nbsp; / &nbsp; [Connect Claude Code](docs/mcp.md) &nbsp; / &nbsp; [User guide](docs/guide.md)
+## Follow the bug
 
-[![MailDeck opens line 8. A simulated Claude Code session fixes the gradient issue and retests the email.](docs/media/maildeck.gif)](docs/media/maildeck.mp4)
+**Can you read the showtime on the left?** Both panels below use the same Outlook fallback test. The only change is the background behind the white text.
 
-</div>
+| Before · 1 finding | After · 0 findings |
+| :---: | :---: |
+| [![White event time nearly disappears on cream](studio/frames/outlook_fallback0.png)](examples/signal.html#L8-L10) | [![Friday, 8 PM at Studio 04 is legible on solid navy](studio/frames/outlook_fallback1.png)](examples/signal-fixed.html#L8-L9) |
+| [Inspect the original](examples/signal.html#L8-L10) | [See the corrected HTML](examples/signal-fixed.html#L8-L9) |
 
-## Can you still read the showtime?
+The Signal newsletter relies on a gradient to keep the event time readable. When the gradient drops out, the cream table cell shows through. MailDeck flags the opening tag on **line 8**. The gradient is on **line 9**.
 
-Watch the [source jump](docs/media/maildeck.mp4#t=17) at 0:17, the [simulated Claude Code repair](docs/media/maildeck.mp4#t=43) at 0:43, and the [retest in MailDeck](docs/media/maildeck.mp4#t=67) at 1:07. The terminal reenacts the workflow using local MCP results.
+```diff
+- background-color: #faf7ef;
+- background-image: linear-gradient(90deg, #191631, #403073);
++ background-color: #191631;
+```
 
-The [Signal newsletter](examples/signal.html) puts white lettering on a dark gradient. Remove that effect and the lettering lands on cream. MailDeck flags the table cell on line 8 and shows the failure beside the original layout. The [corrected email](examples/signal-fixed.html) uses a solid navy fill. The included browser test verifies the changed pixels and checks that both layouts now match.
+In the film, [open the warning at 0:17](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=17), [follow the simulated Claude Code session at 0:43](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=43), or [skip to the retest at 1:07](https://raw.githubusercontent.com/dhia-eddine-mahdaoui/MailDeck/main/docs/media/maildeck.mp4#t=67). The terminal reenacts a repair using real MailDeck inspection results and local previews.
 
-| What you want to check | Where to look |
-| --- | --- |
-| Will the design survive losing an effect? | Compare the Gmail CSS subset with the New Outlook fallback and mobile widths. |
-| What changed between two sends? | Import a second HTML or EML file and compare source, structure and pixels. |
-| Which line needs an edit? | Select a finding to see the source, likely affected profiles and suggested fix. |
-| What did a particular inbox display? | Import a screenshot or capture a client window. Switch to **Captures only** to review the evidence. |
-
-**Know what the preview proves.** Automatic layouts run in local Chromium. The Outlook fallback deliberately removes effects. For client-specific sign-off, use a capture from that client. [How the profiles work](docs/guide.md#automatic-previews)
+> [!IMPORTANT]
+> Automatic previews use local Chromium. The Outlook fallback deliberately removes effects to reveal fragile designs. For proof of what an inbox displayed, [capture the actual client](docs/guide.md#real-client-captures).
 
 ## Quick start
 
-Install [Rust](https://rustup.rs/), the Visual Studio C++ build tools, and Edge or Chrome on Windows x64. The repository pins Rust 1.91.0.
+MailDeck is a native Rust app for **Windows x64**. Local inspection works without an account, API key or domain.
+
+Install [Git](https://git-scm.com/download/win), [Rust via rustup](https://rustup.rs/) and the [Visual Studio C++ build tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). Use Edge or Chrome for automatic previews. The repo pins Rust 1.91.0.
 
 ```powershell
 git clone https://github.com/dhia-eddine-mahdaoui/MailDeck.git
@@ -38,25 +58,67 @@ cargo build --release --locked
 .\target\release\maildeck.exe .\examples\signal.html
 ```
 
-1. Enable **Gmail web** and **New Outlook**. Look at the time below the orange headline.
-2. Open **Issues** and select the gradient warning. Click **Open source**.
-3. Edit the file in your editor or import `examples/signal-fixed.html`. Recheck the time and finding count.
+1. **Compare.** Select **Gmail web** and **New Outlook**. Look beneath the orange headline.
+2. **Inspect.** Click **Issues** → **Outlook may lose a gradient or shadow** → **Open source**.
+3. **Retest.** Open `examples/signal-fixed.html` and check that the time is readable in both panes.
 
-For your own newsletter, drop in an HTML file or a saved email (`.eml`). No account or domain is required for local checks.
+Ready for your own test? Drop a UTF-8 HTML file or a saved `.eml` onto the window. Use **Import** to add a second version.
 
-## Give your editor the same tests
+## Choose your check
 
-Run `maildeck.exe --mcp` through a compatible client. [Set up Claude Code or another MCP host](docs/mcp.md) and try this prompt.
+| Question | How to check it |
+| --- | --- |
+| Does the layout hold up on a phone? | Compare the 640 px desktop panes with the 360 px and 390 px [mobile layouts](docs/guide.md#automatic-previews). |
+| Did the email change in transit? | [Receive a test send](docs/guide.md#receive-a-test-send) or import two saved messages. Compare decoded HTML, structure and pixels. |
+| What happens with images blocked? | Start offline with embedded or attached artwork. Enable **Show images** for that message to compare. |
+| Did a specific client render it correctly? | Import screenshots or capture client windows. Switch to **Captures only** and inspect pixel differences. |
+| What should I share with a teammate? | Export an HTML or JSON report with rule IDs, source lines, suggested fixes and evidence hashes. |
 
-> Check examples/signal.html with MailDeck. Compare the event time in both desktop profiles, fix the contrast in a copy, and show me the two previews after the edit.
+## Use MailDeck from your editor
 
-`inspect_email` returns line-level findings. `preview_email` returns actual PNGs from the local renderer. The editor controls file changes. The server accepts inline content and has no file-editing tool.
+The same executable runs a local [Model Context Protocol server](docs/mcp.md). With Claude Code installed, register it from the repository root after building.
 
-## Keep private sends private
+```powershell
+$exe = (Resolve-Path .\target\release\maildeck.exe).Path
+claude mcp add --transport stdio --scope local maildeck -- "$exe" --mcp
+claude mcp list
+```
 
-- Local import and inspection work offline. **Show images** contacts remote hosts and can trigger tracking.
-- The optional [Mail.tm](https://mail.tm/) inbox receives the entire message through a third party. Use synthetic test sends. [Inbox setup and deletion](docs/guide.md#receive-a-test-send)
-- Your MCP host may share text and pixels with a model provider. Keep confidential material out of cloud sessions.
-- Use synthetic data in issues and contributions. Review screenshots, exports and Git history before sharing.
+Try this on the included fixture.
 
-[Edit the film](studio/README.md) · [Build and test](docs/guide.md#build-and-test) · [License and third-party notices](docs/notices.md)
+> Check examples/signal.html with MailDeck. Compare the event time in gmail_web and outlook_fallback. Fix the contrast in a copy, then rerun both checks and show me the results.
+
+`inspect_email` returns findings and source lines. `preview_email` returns PNGs from the local renderer. The editor reads and writes files under its own permissions. [Other MCP clients and tool arguments →](docs/mcp.md)
+
+## What leaves your computer?
+
+Local import and inspection work offline by default. You choose when to connect.
+
+- **Show images** contacts image hosts and can trigger tracking.
+- **Temporary inbox** sends test mail through [Mail.tm](https://mail.tm/), which receives the full message. Use synthetic data and [delete the inbox](docs/guide.md#receive-a-test-send) after testing.
+- **MCP** runs locally. A cloud-connected client may send the supplied HTML and rendered pixels to its model provider.
+
+<details>
+<summary><strong>Developer checks and contributions</strong></summary>
+
+Run the Rust suite and the local browser regression from PowerShell.
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --release --all-targets -- -D warnings
+cargo test --locked --release
+cargo test --locked --release live_browser -- --ignored --test-threads=1
+```
+
+The Signal regression checks the affected pixels before and after the edit. When reporting a rendering issue, include a minimal synthetic example, the profile, viewport width, and expected result. Remove personal messages, tracking URLs and account details from screenshots.
+
+[Build notes](docs/guide.md#build-and-test) · [Edit the walkthrough](studio/README.md) · [Third-party notices](docs/notices.md)
+
+</details>
+
+<p align="center">
+  <br>
+  <a href="docs/guide.md#session-and-controls">Keyboard shortcuts</a> &nbsp; · &nbsp;
+  <a href="docs/guide.md#limits-of-the-evidence">Preview limits</a> &nbsp; · &nbsp;
+  <a href="LICENSE">MIT</a>
+</p>
