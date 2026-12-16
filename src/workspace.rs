@@ -6,6 +6,10 @@ impl Doc {
         }
         let mut images = HashMap::new();
         if self.sample {
+            self.local.insert(
+                "chair.jpg".into(),
+                include_bytes!("chair.jpg").as_slice().into(),
+            );
             let pixels = image::load_from_memory(include_bytes!("chair.jpg"))
                 .unwrap()
                 .into_rgba8();
@@ -18,7 +22,7 @@ impl Doc {
                 ctx.load_texture("Oak chair", im, TextureOptions::LINEAR),
             );
         } else if self.eml {
-            images = assets::textures(ctx, &self.msg.raw)
+            images = assets::textures(&mut self.local, ctx, &self.msg.raw)
         }
         self.textures = Some(images);
     }
@@ -38,7 +42,7 @@ impl App {
         let mut error = "";
         for path in files.into_iter().take(24) {
             match assets::local(ctx, &path) {
-                Ok((key, t)) => {
+                Ok((key, t, bytes)) => {
                     if map
                         .values()
                         .map(|v| v.size()[0] * v.size()[1])
@@ -58,6 +62,8 @@ impl App {
                     {
                         continue;
                     }
+                    doc.local.insert(key.clone(), bytes);
+                    doc.browser = Default::default();
                     map.insert(key, t);
                     count += 1;
                 }
@@ -132,7 +138,19 @@ impl App {
                 });
             }
             Tab::Overlay => {
-                if self.docs.len() == 2 {
+                let two=self.docs.len()==2;
+                let i=if two{self.client}else{2};
+                let j=if two{i}else{1};
+                let k=usize::from(two);
+                let captures=if two {self.docs.iter().all(|d|d.evidence.texture().is_some())}
+                else {self.docs[0].evidence.texture_for(i).is_some()&&self.docs[0].evidence.texture_for(j).is_some()};
+                if !captures && !self.captures_only && browser::profile(i).is_some() {
+                    for (doc,index) in [(0,i),(k,j)] {
+                        self.docs[doc].hydrate(ui.ctx());
+                        self.docs[doc].prepare(index,ui.ctx());
+                    }
+                    self.overlay.browser(ui,&self.docs[0].browser,i,&self.docs[k].browser,j);
+                }else if two{
                     self.overlay.ui(ui, &self.docs[0].evidence, &self.docs[1].evidence)
                 } else {
                     self.overlay.clients(ui,&self.docs[0].evidence);
@@ -218,34 +236,26 @@ impl App {
                     |ui| {
                         ui.set_clip_rect(ui.clip_rect().intersect(area));
                         let d = &mut self.docs[doc];
-                        if source {
-                            d.hydrate(ui.ctx());
-                        }
-                        let texture = d.evidence.texture_for(i).filter(|_| !source).cloned();
-                        let captured = texture.is_some();
-                        let missing = !source && !captured;
-                        let title = if source {
-                            "Source layout".to_string()
-                        } else if captured && !compare {
-                            PROFILES[i].0.to_string()
-                        } else if compare {
-                            format!("{}   /   {}", if doc == 0 { "A" } else { "B" }, d.name)
-                        } else {
-                            PROFILES[i].0.into()
-                        };
-                        let detail = if missing {
-                            "Open your message to capture it".to_owned()
-                        } else if let Some(t) = &texture {
-                            format!("{} · {} × {} px", PROFILES[i].0, t.size()[0], t.size()[1])
-                        } else {
-                            let mode = if self.prefs.night { "Dark" } else { "Light" };
-                            format!("Local HTML · 640 px · {mode} · No client engine")
-                        };
+                        let evidence=d.evidence.texture_for(i).filter(|_|!source).cloned();
+                        let captured=evidence.is_some();
+                        let profile=browser::profile(i).filter(|_|!captured && !source && !self.captures_only);
+                        if source || profile.is_some(){d.hydrate(ui.ctx());}
+                        if profile.is_some(){d.prepare(i,ui.ctx());}
+                        let texture=evidence;
+                        let page=profile.and_then(|_|d.browser.page(i));
+                        let missing=!source&&!captured&&profile.is_none();
+                        let title=if source{"Source layout".to_owned()}else if compare{format!("{} / {}",if doc==0{"A"}else{"B"},d.name)}else{profile.unwrap_or(PROFILES[i].0).to_owned()};
+                        let detail=if missing{"Window or screenshot required".to_owned()}
+                        else if let Some(mode)=profile{
+                            if compare {format!("{} · {} px",mode,WIDTH[i])}
+                            else{format!("{} · {} px",d.browser.note(i),WIDTH[i])}
+                        }else if let Some(t)=&texture{format!("{} · {} × {} px",PROFILES[i].0,t.size()[0],t.size()[1])}
+                        else{format!("Local HTML · 640 px · {}",if self.prefs.night{"Dark"}else{"Light"})};
                         let p = ui.painter().clone();
                         p.rect_filled(
                             area,
                             3,
-                            if self.prefs.night && !captured && !missing {
+                            if self.prefs.night && source {
                                 Color32::from_gray(31)
                             } else {
                                 PAPER
@@ -265,7 +275,7 @@ impl App {
                                 vec2(23., 24.),
                             )),
                             |ui| {
-                                if !source {
+                                if !(source || i==5 && profile.is_some()) {
                                     logo(ui, i)
                                 } else {
                                     ui.label(icon("\u{eb9f}").color(INK));
@@ -273,7 +283,7 @@ impl App {
                             },
                         );
                         let tx = origin + vec2(40., 17.);
-                        let label = if missing {
+                        let label = if profile.is_some() {"Browser"} else if missing {
                             "No capture"
                         } else if captured && d.evidence.is_crop(i) {
                             "Window crop"
@@ -329,9 +339,7 @@ impl App {
                                     "Attach a screenshot from this client."
                                 } else if captured {
                                     "User-supplied screenshot. Origin unverified."
-                                } else {
-                                    "Simplified Rust layout. Remote images are optional."
-                                }
+                                } else if profile.is_some() {"Local Chromium rendering. Gmail applies selected CSS restrictions. Web baselines have no proprietary client processing."}else{"Simplified source layout."}
                             ));
                         click.context_menu(|ui| {
                             if ui.button("Copy source").clicked() {
@@ -399,6 +407,8 @@ impl App {
                                         self.tab = Tab::Evidence;
                                         ui.close();
                                     }
+                                    if profile.is_some() && ui.button("Render again").clicked(){d.browser.retry(i);ui.close();}
+                                    if profile.is_some() && i<=2{d.handoff(ui,i,&mut self.status);}
                                     if !source && i <= 2 && ui.button("Capture window…").clicked()
                                     {
                                         self.picker = Some(clients::Picker::new(doc, i));
@@ -417,6 +427,15 @@ impl App {
                         );
                         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                             ui.set_clip_rect(inner.intersect(ui.clip_rect()));
+                            if profile.is_some() && page.is_none(){
+                                ui.vertical_centered(|ui|{
+                                    ui.add_space(40.);
+                                    let note=if d.remote.pending(){d.remote.status()}else{d.browser.note(i).into()};
+                                    ui.label(RichText::new(note).color(INK));
+                                    if d.browser.failed(i){if ui.button("Retry").clicked(){d.browser.retry(i)}}else{ui.spinner();}
+                                });
+                                return;
+                            }
                             if missing {
                                 ui.vertical_centered(|ui| {
                                     ui.add_space(32.);
@@ -447,9 +466,8 @@ impl App {
                                 });
                                 return;
                             }
-                            let viewport = texture
-                                .as_ref()
-                                .map_or(640., |t| t.size_vec2().x / ui.ctx().pixels_per_point());
+                            let density=if captured{ui.ctx().pixels_per_point()}else{1.};
+                            let viewport=texture.as_ref().map_or(if source{640.}else{WIDTH[i] as f32},|t|t.size_vec2().x/density);
                             let fit = (inner.width() / viewport).min(1.);
                             let scale = if self.prefs.zoom == 0. {
                                 fit
@@ -490,14 +508,15 @@ impl App {
                                     vec2(viewport * scale, inner.height()),
                                 );
                                 ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                                    if let Some(page)=page{page.draw(ui,scale);return None;}
                                     if let Some(t) = texture {
                                         ui.add(
                                             Image::new((
                                                 t.id(),
-                                                t.size_vec2() * scale / ui.ctx().pixels_per_point(),
+                                                t.size_vec2() * scale / density,
                                             ))
                                             .fit_to_exact_size(
-                                                t.size_vec2() * scale / ui.ctx().pixels_per_point(),
+                                                t.size_vec2() * scale / density,
                                             ),
                                         );
                                         return None;

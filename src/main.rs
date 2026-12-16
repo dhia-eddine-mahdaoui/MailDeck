@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod assets;
+mod browser;
 mod clients;
 mod evidence;
 mod import;
@@ -45,6 +46,8 @@ struct Doc {
     layout: layout::Layout,
     sample: bool,
     outlook_file: Option<tempfile::TempPath>,
+    browser: browser::Preview,
+    local: browser::Sources,
     remote: remote::Images,
     textures: Option<HashMap<String, TextureHandle>>,
     path: Option<PathBuf>,
@@ -79,6 +82,8 @@ impl Doc {
             layout: layout::Layout::parse(&msg.html, &msg.plain),
             sample: false,
             outlook_file: None,
+            browser: Default::default(),
+            local: Default::default(),
             remote: Default::default(),
             textures: None,
             path: None,
@@ -168,6 +173,7 @@ struct App {
     sync_pos: f32,
     sync_next: bool,
     reveal: bool,
+    captures_only: bool,
     picker: Option<clients::Picker>,
     next_file: Option<PathBuf>,
     about: bool,
@@ -204,6 +210,7 @@ impl Default for App {
             sync_pos: 0.,
             sync_next: false,
             reveal: false,
+            captures_only: false,
             picker: None,
             next_file: None,
             about: false,
@@ -482,6 +489,7 @@ fn main() -> eframe::Result {
                     match result {
                         Ok(doc) => {
                             app.install_doc(0, doc);
+                            app.captures_only = true;
                             app.prefs.mask = 6;
                             app.prefs.cols = 0;
                             app.status = "Imported Gmail and Outlook regions".into();

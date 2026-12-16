@@ -1834,8 +1834,9 @@ dependencies = [
 
 [[package]]
 name = "maildeck"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
+ "base64",
  "cosmic-text",
  "eframe",
  "getrandom 0.3.4",

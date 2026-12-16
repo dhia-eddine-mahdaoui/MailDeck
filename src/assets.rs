@@ -191,6 +191,7 @@ impl Assets {
 }
 
 pub fn textures(
+    sources: &mut crate::browser::Sources,
     ctx: &egui::Context,
     raw: &[u8],
 ) -> std::collections::HashMap<String, egui::TextureHandle> {
@@ -202,6 +203,7 @@ pub fn textures(
             && image.pixels.len() <= remaining
         {
             remaining -= image.pixels.len();
+            sources.insert(cid.to_owned(), asset.bytes.into());
             result.insert(
                 cid.to_owned(),
                 ctx.load_texture("Embedded image", image, egui::TextureOptions::LINEAR),
@@ -214,7 +216,7 @@ pub fn textures(
 pub fn local(
     ctx: &egui::Context,
     path: &std::path::Path,
-) -> Result<(String, egui::TextureHandle), &'static str> {
+) -> Result<(String, egui::TextureHandle, std::sync::Arc<[u8]>), &'static str> {
     use std::io::Read;
     let name = path
         .file_name()
@@ -231,14 +233,16 @@ pub fn local(
         Ok(f @ (ImageFormat::Png | ImageFormat::Jpeg)) => f,
         _ => return Err("Choose a PNG or JPEG image"),
     };
-    let image = decode(&Asset {
+    let asset = Asset {
         label: name.into(),
         format,
         bytes,
-    })?;
+    };
+    let image = decode(&asset)?;
     Ok((
         name.into(),
         ctx.load_texture("Local image", image, egui::TextureOptions::LINEAR),
+        asset.bytes.into(),
     ))
 }
 #[cfg(test)]

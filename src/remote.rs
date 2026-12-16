@@ -82,7 +82,7 @@ struct Loader {
     pixels: usize,
 }
 impl Loader {
-    fn fetch(&mut self, raw: &str, stop: &AtomicBool) -> Option<ColorImage> {
+    fn fetch(&mut self, raw: &str, stop: &AtomicBool) -> Option<(ColorImage, Arc<[u8]>)> {
         let mut url = parse(raw)?;
         for _ in 0..4 {
             if stop.load(Ordering::Relaxed)
@@ -127,22 +127,23 @@ impl Loader {
             if result.is_err() || bytes.len() as u64 > limit || stop.load(Ordering::Relaxed) {
                 return None;
             }
-            let image = crate::assets::remote(bytes)?;
+            let image = crate::assets::remote(bytes.clone())?;
             if self.pixels + image.pixels.len() > 24_000_000 {
                 return None;
             }
             self.pixels += image.pixels.len();
-            return Some(image);
+            return Some((image, bytes.into()));
         }
         None
     }
 }
 
-type ResultImage = (String, Option<ColorImage>);
+type ResultImage = (String, Option<(ColorImage, Arc<[u8]>)>);
 #[derive(Default)]
 pub struct Images {
     pub enabled: bool,
     pub consented: bool,
+    pub sources: crate::browser::Sources,
     textures: HashMap<String, TextureHandle>,
     rx: Option<mpsc::Receiver<ResultImage>>,
     stop: Arc<AtomicBool>,
@@ -169,6 +170,9 @@ impl Images {
     }
     pub fn visible(&self) -> Option<&HashMap<String, TextureHandle>> {
         self.enabled.then_some(&self.textures)
+    }
+    pub fn pending(&self) -> bool {
+        self.enabled && self.done < self.total
     }
     pub fn status(&self) -> String {
         if !self.enabled {
@@ -224,7 +228,8 @@ impl Images {
         if let Some(rx) = &self.rx {
             while let Ok((url, image)) = rx.try_recv() {
                 self.done += 1;
-                if let Some(image) = image {
+                if let Some((image, bytes)) = image {
+                    self.sources.insert(url.clone(), bytes);
                     self.textures.insert(
                         url,
                         ctx.load_texture("Newsletter image", image, TextureOptions::LINEAR),

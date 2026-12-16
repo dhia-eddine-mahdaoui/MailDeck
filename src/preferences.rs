@@ -27,7 +27,7 @@ impl Default for Prefs {
             dock: false,
             sync: true,
             night: false,
-            mask: 6,
+            mask: 14,
             cols: 0,
             zoom: 0.,
             left_w: 210.,
@@ -69,7 +69,7 @@ impl Prefs {
             dock: flag("dock", d.dock),
             sync: flag("sync", d.sync),
             night: flag("night", d.night),
-            mask: v["capture_mask"]
+            mask: v["browser_mask"]
                 .as_u64()
                 .filter(|m| (1..64).contains(m))
                 .map_or(d.mask, |m| m as u8),
@@ -87,7 +87,7 @@ impl Prefs {
     fn encode(&self) -> Value {
         json!({
             "dark":self.dark, "left":self.left, "inspector":self.inspector, "dock":self.dock,
-            "sync":self.sync, "night":self.night, "capture_mask":self.mask, "cols":self.cols,
+            "sync":self.sync, "night":self.night, "browser_mask":self.mask, "cols":self.cols,
             "zoom":self.zoom, "left_w":self.left_w, "right_w":self.right_w, "dock_h":self.dock_h,
         })
     }
@@ -175,7 +175,7 @@ impl App {
                         }
                         1 => {
                             ui.checkbox(&mut self.prefs.night, "Dark source layout");
-                            small(ui, "Client panes only display captured pixels. Dark mode here applies to Source layout.");
+                            small(ui, "Browser previews use local Chromium. Dark mode here applies to Source layout only.");
                             ui.add_space(10.);
                             ui.label("Preview zoom");
                             ui.horizontal_wrapped(|ui| {
@@ -259,7 +259,7 @@ mod tests {
     fn invalid_preferences_fall_back_individually() {
         for mask in [0, 64, 257] {
             let p = Prefs::decode(
-                json!({"dark":false,"capture_mask":mask,"cols":4,"zoom":0.01,"left_w":-5}),
+                json!({"dark":false,"browser_mask":mask,"cols":4,"zoom":0.01,"left_w":-5}),
             );
             assert_eq!(
                 p,

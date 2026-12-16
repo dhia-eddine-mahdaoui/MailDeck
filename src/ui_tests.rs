@@ -100,6 +100,7 @@ fn captures_only_skips_missing_simulations() {
     fonts(&ctx);
     let mut app = App {
         prefs: Prefs::default(),
+        captures_only: true,
         tab: Tab::Clients,
         ..Default::default()
     };
@@ -134,4 +135,41 @@ fn toolbar_switches_remote_images_for_current_message() {
     assert!(app.docs[0].remote.visible().is_some());
     click(&mut app, &ctx, toggle);
     assert!(app.docs[0].remote.visible().is_none());
+}
+
+#[test]
+#[ignore = "Requires installed Chromium. Optional MAILDECK_LOCAL_EML overrides the built-in sample."]
+fn live_browser_workspace() {
+    let ctx = Context::default();
+    fonts(&ctx);
+    let mut app = App {
+        prefs: Prefs::default(),
+        ..Default::default()
+    };
+    if let Some(file) = std::env::var_os("MAILDECK_LOCAL_EML") {
+        app.install_doc(0, Doc::open(file.into()).unwrap());
+    }
+    let size = vec2(1660., 960.);
+    let start = std::time::Instant::now();
+    loop {
+        frame(&mut app, &ctx, vec![], size);
+        let preview = &app.docs[0].browser;
+        for i in [1, 2, 3] {
+            assert!(!preview.failed(i), "{}", preview.note(i));
+        }
+        if [1, 2, 3].iter().all(|i| preview.rgba(*i).is_some()) {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 90);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    for i in [1, 2, 3] {
+        let [w, h] = app.docs[0].browser.page(i).unwrap().size();
+        println!("Profile {i} {w} × {h}");
+        assert_eq!(w, WIDTH[i]);
+        assert!(h > 0);
+    }
+    app.tab = Tab::Overlay;
+    frame(&mut app, &ctx, vec![], size);
+    assert!(!app.docs[0].evidence.has_any());
 }

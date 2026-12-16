@@ -480,6 +480,7 @@ struct Diff {
 
 #[derive(Default)]
 pub struct Overlay {
+    layout_diff: Option<([egui::TextureId; 2], crate::browser::Page, usize)>,
     opacity: Option<u8>,
     diff: Option<Diff>,
 }
@@ -487,6 +488,59 @@ pub struct Overlay {
 impl Overlay {
     pub fn ui(&mut self, ui: &mut egui::Ui, a: &Evidence, b: &Evidence) {
         self.compare(ui, a.active(), b.active(), false);
+    }
+    pub fn browser(
+        &mut self,
+        ui: &mut egui::Ui,
+        a: &crate::browser::Preview,
+        i: usize,
+        b: &crate::browser::Preview,
+        j: usize,
+    ) {
+        ui.heading("Automatic layout comparison");
+        ui.label("Local Chromium · top-left alignment · no mail client captures");
+        let (Some(left), Some(right)) = (a.page(i), b.page(j)) else {
+            ui.label(format!("A · {}     B · {}", a.note(i), b.note(j)));
+            return;
+        };
+        let (Some(x), Some(y)) = (a.rgba(i), b.rgba(j)) else {
+            ui.label("Comparison unavailable for clipped layouts.");
+            return;
+        };
+        let ids = [left.id(), right.id()];
+        let [w, h] = left.size();
+        let [w2, h2] = right.size();
+        ui.label(format!(
+            "A · {} · {w} × {h}     B · {} · {w2} × {h2}",
+            crate::browser::profile(i).unwrap_or_default(),
+            crate::browser::profile(j).unwrap_or_default()
+        ));
+        if w != w2 {
+            ui.label("Select matching viewport widths.");
+            return;
+        }
+        if self.layout_diff.as_ref().is_none_or(|d| d.0 != ids) {
+            let (mut pixels, mut changed) = difference(x, y);
+            let extra = w * h.abs_diff(h2);
+            changed += extra;
+            pixels.resize(w * h.max(h2), egui::Color32::from_rgb(235, 125, 35));
+            let page =
+                crate::browser::Page::upload(ui.ctx(), w, &pixels, egui::TextureOptions::NEAREST);
+            self.layout_diff = Some((ids, page, changed));
+        }
+        if let Some((_, page, changed)) = &self.layout_diff {
+            ui.strong(format!("{changed} of {} pixels differ", w * h.max(h2)));
+            if *changed == 0 {
+                ui.label("Both local layouts match. Actual clients may still differ.");
+                return;
+            }
+            ui.label(
+                "Black pixels match. Brighter pixels differ more. Orange indicates extra height.",
+            );
+            egui::ScrollArea::both().show(ui, |ui| {
+                page.draw(ui, 1. / ui.ctx().pixels_per_point());
+            });
+        }
     }
     pub fn clients(&mut self, ui: &mut egui::Ui, doc: &Evidence) {
         ui.heading("Gmail web and New Outlook");

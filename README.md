@@ -1,4 +1,4 @@
-# MailDeck 0.6
+# MailDeck 0.7
 
 A native Rust workspace for inspecting newsletters on Windows. The inspector runs offline by default. The optional [Mail.tm](https://mail.tm/) inbox, **Show images**, and opening real mail clients are separate opt-ins.
 
@@ -18,9 +18,22 @@ The receiver implements a Rust provider interface. The default adapter follows t
 
 Open maildeck.exe and try the built-in Form & Field sample. Choose **Import** or drop a UTF-8 HTML or EML file. The dropdown also imports a second send, selected local images and screenshot evidence. An optional first and second path on the command line open a single file or a comparison.
 
+### Automatic previews
+
+Import a message once. MailDeck starts a local headless Edge or Chrome process for each selected layout, one at a time. No client account, subscription or screenshots are required. Install Edge or Chrome in its standard Windows location. No browser extensions or drivers are required.
+
+- **Gmail web** uses a 640 px viewport and a subset of [Google's documented CSS restrictions](https://developers.google.com/workspace/gmail/design/css). Mobile profiles apply those rules at 360 or 390 px. Examples include filtering unsupported positioning, negative margins, body stylesheets, font imports and selected selectors, and limiting head styles to 16,384 characters. Gmail image proxying, full sanitization, account differences, mobile app behavior and dark mode are outside this model.
+- **New Outlook · web baseline** uses Chromium at 640 px with the filtered message HTML. [New Outlook uses WebView2](https://learn.microsoft.com/microsoft-365-apps/outlook). This layout does not run Microsoft's service or its proprietary transformations. Both desktop layouts can match.
+- Apple Mail's slot offers a generic 390 px mobile web layout. The Windows renderer cannot run iOS WebKit. Classic Outlook requires a capture because Chromium does not reproduce Word.
+- Enable **Show images** once per message to allow public HTTPS image requests, or use embedded and explicitly attached images offline. Changes regenerate the previews. The bottom bar shows the loaded count.
+- **Pixel difference** compares the two desktop layouts for one message or the selected profile across two sends. It marks extra height in orange. These are local layout differences. If both sides have captures, the capture comparison takes precedence.
+- **View → Captures only** hides automatic layouts. A screenshot overrides the browser preview for its slot. Clear it from **Screenshots** to restore automatic rendering.
+
+MailDeck reconstructs allowed HTML and CSS with a tokenizer and a restricted CSS parser. It omits scripts, embedded documents, navigation, external stylesheets and web fonts. A sandboxed frame and a content security policy restrict the message to inline styles and in-memory image data. Browser input and screenshots are written in a fresh temporary folder per render, removed on normal completion. A crash can leave temporary files. The browser runs with a fresh profile. Background browser services may have their own network policies. The HTML limit is 2 MB and 40,000 tokens. The viewport is up to 8192 px tall. Long documents are flagged when the end marker is missing. Unusual CSS, viewport-relative heights and animations can differ.
+
 ### Real client captures
 
-Client panes show only imported screenshots or selected window regions. The default pair is Gmail web and New Outlook for Windows. Missing captures remain empty. A local message by itself cannot demonstrate delivery or reproduce a specific client.
+The pane menu offers optional checks against the actual client. The default automatic view works without opening either mailbox.
 
 1. **Find in Gmail** opens the default browser after confirmation. For supported EML Message-IDs the browser searches the signed-in mailbox using [Gmail's rfc822msgid operator](https://support.google.com/mail/answer/7190). This supplies the ID to Google. If the sent copies have different IDs, find the delivered message by subject. MailDeck never uploads an EML to Gmail or signs in.
 2. **Open in New Outlook** hands a temporary EML copy to the [installed Windows app](https://support.microsoft.com/en-gb/outlook/mail/open-eml-msg-and-oft-files-in-new-outlook-and-outlook-on-the-web) after confirmation. It uses Windows file activation targeting the Outlook package. The temporary file is removed on document disposal when possible. Crashes or locks can leave it behind. For delivery testing open the actual delivered copy. Outlook can contact its services and load images independently.
@@ -40,11 +53,11 @@ Client panes show only imported screenshots or selected window regions. The defa
 
 Source layout supports a subset of HTML, tables and responsive CSS. Client-specific rendering, scripts and remote fonts are excluded. Static source highlights can be ambiguous on minified lines. For offline assets, use embedded Content-ID images or attach local PNG and JPEG files by filename. Linked images support HTTPS PNG, JPEG, WebP and GIF first frames.
 
-The parser runs in process. Use trusted test files pending independent security testing. Messages are limited to 10 MiB, 128 MIME parts and 512 headers. Nested messages and recognized archives are rejected. Findings are capped at 100 per message. The preview reads at most 2 MB of HTML, 12,000 tokens and 64 nesting levels. Individual long text runs can be shortened. Source display limits each line to 16 KiB. Use Edit > Copy decoded source for the full body. Structural summaries are limited to 64 KiB. Comparison has size and time limits. Keep sensitive data out of the clipboard.
+The parser runs in process. Use trusted test files pending independent security testing. Messages are limited to 10 MiB, 128 MIME parts and 512 headers. Nested messages and recognized archives are rejected. Findings are capped at 100 per message. The simplified source layout reads at most 2 MB of HTML, 12,000 tokens and 64 nesting levels. Individual long text runs can be shortened. Source display limits each line to 16 KiB. Use Edit > Copy decoded source for the full body. Structural summaries are limited to 64 KiB. Comparison has size and time limits. Keep sensitive data out of the clipboard.
 
 ## Session and controls
 
-Only appearance and workspace preferences persist in %LOCALAPPDATA%\MailDeck\preferences.json. Recent paths and document contents are session-only. Closing or clearing the session discards captures, manual labels and review state. Exported files remain on disk.
+Only appearance and workspace preferences are intentionally saved in %LOCALAPPDATA%\MailDeck\preferences.json. Recent paths and document contents are session-only. Closing or clearing the session discards captures, manual labels and review state. Exported files remain on disk.
 
 | Keys | Action |
 | --- | --- |
@@ -61,6 +74,7 @@ Use Rust 1.91.0 and the Visual Studio C++ build tools on x64 Windows.
 cargo fmt --check
 cargo clippy --locked --release --all-targets -- -D warnings
 cargo test --locked --release
+cargo test --locked --release live_browser -- --ignored
 cargo build --locked --release
 .\target\release\maildeck.exe
 ```

@@ -107,7 +107,7 @@ impl App {
                 act!(ui, "Full screen             F11", self.fullscreen(&ctx));
                 ui.separator();
                 for (name, tab) in [
-                    ("Client captures", Tab::Clients),
+                    ("Automatic previews", Tab::Clients),
                     ("Source layout", Tab::Layout),
                     ("HTML source", Tab::Source),
                     ("MIME", Tab::Mime),
@@ -116,7 +116,8 @@ impl App {
                 ] {
                     act!(ui, name, self.tab = tab);
                 }
-                if self.tab == Tab::Layout {
+                ui.checkbox(&mut self.captures_only, "Captures only");
+                if !self.captures_only || self.tab == Tab::Layout {
                     self.image_toggle(ui);
                 }
                 ui.checkbox(&mut self.prefs.dark, "Dark interface");
@@ -323,7 +324,7 @@ impl App {
                 if tool(ui, "\u{e8a0}", "Toggle inspector   Ctrl+I") {
                     self.prefs.inspector = !self.prefs.inspector;
                 }
-                if self.tab == Tab::Layout && ui.available_width() > 110. {
+                if (!self.captures_only || self.tab == Tab::Layout) && ui.available_width() > 110. {
                     self.image_toggle(ui);
                 }
                 if ui.available_width() > 105. {
@@ -358,6 +359,7 @@ impl App {
             return;
         }
         if !show {
+            doc.browser = Default::default();
             doc.remote.hide();
             return;
         }
@@ -376,6 +378,7 @@ impl App {
                 ),
             )
         {
+            doc.browser = Default::default();
             doc.remote.show(urls, ui.ctx());
         }
     }
@@ -578,6 +581,8 @@ impl App {
                     if self.loading.is_some() {
                         ui.spinner();
                     }
+                    let same=self.tab==Tab::Clients && !self.captures_only && self.prefs.cols!=1 && self.prefs.mask&6==6 && self.docs[self.active].evidence.texture_for(1).is_none() && self.docs[self.active].evidence.texture_for(2).is_none() && self.docs[self.active].browser.identical();
+                    if same {ui.label("Desktop browser layouts match").on_hover_text("The two local renderings contain identical pixels. This does not verify either client.");ui.separator();}
                     ui.add(Label::new(&self.status).truncate())
                         .on_hover_text(&self.status);
                     if let Some(line) = self.jump {
@@ -611,7 +616,7 @@ impl App {
         Window::new("About MailDeck").open(&mut self.about).default_width(390.).show(ctx, |ui| {
             ui.label("MailDeck 0.4   /   Newsletter QA");
             ui.separator();
-            ui.label("Client panes display only screenshots and window crops. Source layout is a local HTML inspection aid, independent of the client.");
+            ui.label("Browser previews use local Chromium with selected CSS rules. Only captures show actual client output. View → Captures only hides all browser previews.");
             ui.label("Imported screenshots are supplied by you. They are not independently verified.");
         });
     }
