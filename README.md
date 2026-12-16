@@ -6,7 +6,7 @@
 
 Rust &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; Offline by default &nbsp; · &nbsp; [MIT](LICENSE)
 
-[Watch the 80-second walkthrough](docs/media/maildeck.mp4) &nbsp; / &nbsp; [Quick start](#quick-start) &nbsp; / &nbsp; [Connect Claude Code](docs/mcp.md) &nbsp; / &nbsp; [User guide](docs/guide.md)
+[Watch the 83-second walkthrough](docs/media/maildeck.mp4) &nbsp; / &nbsp; [Quick start](#quick-start) &nbsp; / &nbsp; [Connect Claude Code](docs/mcp.md) &nbsp; / &nbsp; [User guide](docs/guide.md)
 
 [![MailDeck opens line 8. A simulated Claude Code session fixes the gradient issue and retests the email.](docs/media/maildeck.gif)](docs/media/maildeck.mp4)
 
@@ -14,7 +14,7 @@ Rust &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; Offline by default &nbsp; · 
 
 ## Can you still read the showtime?
 
-Watch the [source jump](docs/media/maildeck.mp4#t=17) at 0:17, the [simulated Claude Code repair](docs/media/maildeck.mp4#t=42) at 0:42, and the [retest in MailDeck](docs/media/maildeck.mp4#t=65) at 1:05. The terminal reenacts the workflow using local MCP results.
+Watch the [source jump](docs/media/maildeck.mp4#t=17) at 0:17, the [simulated Claude Code repair](docs/media/maildeck.mp4#t=43) at 0:43, and the [retest in MailDeck](docs/media/maildeck.mp4#t=67) at 1:07. The terminal reenacts the workflow using local MCP results.
 
 The [Signal newsletter](examples/signal.html) puts white lettering on a dark gradient. Remove that effect and the lettering lands on cream. MailDeck flags the table cell on line 8 and shows the failure beside the original layout. The [corrected email](examples/signal-fixed.html) uses a solid navy fill. The included browser test verifies the changed pixels and checks that both layouts now match.
 
