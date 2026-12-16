@@ -2,6 +2,8 @@
 mod assets;
 mod evidence;
 mod import;
+mod inbox;
+mod mailtm;
 #[cfg(test)]
 mod regression;
 mod report;
@@ -123,6 +125,7 @@ impl Doc {
 }
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
+    Inbox,
     Clients,
     Source,
     Mime,
@@ -132,6 +135,7 @@ enum Tab {
     Overlay,
 }
 struct App {
+    inbox: inbox::Inbox,
     docs: Vec<Doc>,
     active: usize,
     tab: Tab,
@@ -167,6 +171,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         Self {
+            inbox: Default::default(),
             docs: vec![Doc::sample()],
             active: 0,
             tab: Tab::Clients,
@@ -203,7 +208,7 @@ impl Default for App {
 }
 impl App {
     fn open(&mut self, ctx: &Context, index: usize, path: Option<PathBuf>) {
-        if self.loading.is_some() {
+        if self.loading.is_some() || self.inbox.reading() {
             return;
         }
         let Some(path) = path.or_else(|| {
@@ -230,6 +235,31 @@ impl App {
             let _ = tx.send(Doc::open(path));
             ctx.request_repaint();
         });
+    }
+    fn install_doc(&mut self, idx: usize, doc: Doc) {
+        if idx == self.docs.len() {
+            self.docs.push(doc)
+        } else {
+            self.docs[idx] = doc
+        }
+        self.activate(idx);
+        self.tab = if idx == 1 {
+            Tab::Variants
+        } else {
+            Tab::Clients
+        };
+        if let Some(p) = self.docs[idx].path.clone() {
+            self.recent.retain(|v| v != &p);
+            self.recent.insert(0, p);
+            self.recent.truncate(8);
+        }
+        self.compare.refresh(&self.docs);
+        self.overlay = Default::default();
+        self.capture[idx] = None;
+        self.difflines = [None, None];
+        self.sync_pos = 0.;
+        self.sync_next = true;
+        self.status = "Inspection complete".into();
     }
     fn activate(&mut self, i: usize) {
         self.active = i;
@@ -323,32 +353,11 @@ impl eframe::App for App {
         self.prefs.save();
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.inbox_events(ctx);
         if let Some((idx, rx)) = self.loading.take() {
             match rx.try_recv() {
                 Ok(Ok(doc)) => {
-                    if idx == self.docs.len() {
-                        self.docs.push(doc)
-                    } else {
-                        self.docs[idx] = doc
-                    }
-                    self.activate(idx);
-                    self.tab = if idx == 1 {
-                        Tab::Variants
-                    } else {
-                        Tab::Clients
-                    };
-                    if let Some(p) = self.docs[idx].path.clone() {
-                        self.recent.retain(|v| v != &p);
-                        self.recent.insert(0, p);
-                        self.recent.truncate(8);
-                    }
-                    self.compare.refresh(&self.docs);
-                    self.overlay = Default::default();
-                    self.capture[idx] = None;
-                    self.difflines = [None, None];
-                    self.sync_pos = 0.;
-                    self.sync_next = true;
-                    self.status = "Inspection complete".into();
+                    self.install_doc(idx, doc);
                     if idx == 0
                         && let Some(second) = self.next_file.take()
                     {
@@ -429,6 +438,10 @@ fn main() -> eframe::Result {
             design::fonts(ctx);
             let mut app = App::default();
             if let Some(p) = std::env::args_os().nth(1) {
+                if p == "--inbox" {
+                    app.tab = Tab::Inbox;
+                    return Ok(Box::new(app));
+                }
                 app.next_file = std::env::args_os().nth(2).map(PathBuf::from);
                 app.open(ctx, 0, Some(p.into()));
             }

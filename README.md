@@ -1,6 +1,18 @@
-# MailDeck 0.2
+# MailDeck 0.3
 
-A native Rust workspace for inspecting newsletters on Windows. It runs offline without a browser, local web server, mailbox or account.
+A native Rust workspace for inspecting newsletters on Windows. The inspector runs offline by default. The optional [Mail.tm](https://mail.tm/) inbox is the only built-in network service.
+
+## Receive a test send
+
+1. Open **Temporary inbox** (Ctrl+M) or start with `maildeck.exe --inbox`. Opening the screen alone does not start a connection.
+2. Choose **Create temporary address** and **Copy address**. MailDeck creates a temporary Mail.tm account with random credentials held in memory. No personal login, domain, API key or SMTP changes are needed.
+3. Paste the address into your newsletter platform’s normal test-send field. Use synthetic data only. Mail.tm receives and stores the entire email. Some platforms block disposable domains.
+4. Return to **Inbox**. The latest page of up to 30 messages refreshes every 10 seconds. **Pause** stops automatic checks after the current request. **Refresh** checks once. Choose **Inspect A** for a recognized message. Send another version and choose **Compare as B** to compare the delivered sources. A received email is delivery evidence, not a client screenshot.
+5. Use **Delete inbox** before leaving. Imported messages remain local until the session ends. Normal exit also requests deletion. If deletion fails, retry before closing. A forced exit, failed connection or crash can leave the remote account behind and MailDeck cannot recover its credentials.
+
+MailDeck sends no local files to the provider. HTTPS requests are restricted to api.mail.tm and redirects are disabled. The app retrieves only the selected message source for inspection. Previews never load linked resources. Service availability and delivery are outside MailDeck’s control. For confidential content use offline import.
+
+The receiver implements a Rust provider interface. The default adapter follows the [Mail.tm API documentation](https://docs.mail.tm/). No other provider is contacted. The optional live test creates and deletes an empty temporary mailbox. Run it explicitly with `cargo test --release live_lifecycle -- --ignored`.
 
 ## First inspection
 

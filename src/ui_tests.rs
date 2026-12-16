@@ -70,6 +70,7 @@ fn compact_workspaces() {
         app.prefs.dark = dark;
         ctx.set_style(design::style(dark));
         for tab in [
+            Tab::Inbox,
             Tab::Clients,
             Tab::Source,
             Tab::Mime,

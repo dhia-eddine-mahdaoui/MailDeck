@@ -11,7 +11,7 @@ pub fn audience(mask: u8) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-const NOTICE: &str = "MailDeck 0.2 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
+const NOTICE: &str = "MailDeck 0.3 • Static rules v1 • Up to 100 findings per message. Layout, delivery and link health are unverified. Screenshot hashes refer to user-supplied evidence only.";
 pub fn build(docs: &[Doc], as_json: bool) -> String {
     // Only static rule strings, generated hashes and counts cross the export boundary.
     let mut data = vec![];

@@ -1,6 +1,6 @@
 [package]
 name = "maildeck"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.91"
 
@@ -13,3 +13,5 @@ image = {version="0.25",default-features=false,features=["png","jpeg"]}
 html5gum = "0.9"
 similar = "2"
 serde_json = "1"
+reqwest = {version="0.13",default-features=false,features=["blocking","native-tls-no-alpn","json"]}
+getrandom = "0.3"

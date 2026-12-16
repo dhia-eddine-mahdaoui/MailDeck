@@ -8,6 +8,11 @@ impl App {
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.fullscreen));
     }
     fn reset(&mut self) {
+        if self.inbox.online() {
+            self.tab = Tab::Inbox;
+            self.status = "Delete the temporary inbox before clearing this session".into();
+            return;
+        }
         if self.loading.is_none()
             && confirm(
                 "Clear session?",
@@ -65,12 +70,22 @@ impl App {
                     "Import newsletter…      Ctrl+O",
                     self.open(&ctx, 0, None)
                 );
+                act!(ui, "Temporary inbox      Ctrl+M", self.tab = Tab::Inbox);
                 act!(ui, "Import second send…", self.open(&ctx, 1, None));
                 act!(ui, "Screenshot evidence…", self.tab = Tab::Evidence);
                 ui.separator();
                 act!(ui, "Export report…             Ctrl+E", self.export = true);
                 act!(ui, "Clear session…", self.reset());
-                act!(ui, "Exit", ctx.send_viewport_cmd(ViewportCommand::Close));
+                act!(
+                    ui,
+                    "Exit",
+                    if self.inbox.online() {
+                        self.tab = Tab::Inbox;
+                        self.inbox.request_exit(&ctx);
+                    } else {
+                        ctx.send_viewport_cmd(ViewportCommand::Close)
+                    }
+                );
             });
             ui.menu_button("Edit", |ui| {
                 act!(ui, "Find in source…    Ctrl+F", self.find());
@@ -163,6 +178,10 @@ impl App {
                 self.open(&ctx, 0, None)
             }
             ui.menu_button(icon("\u{e70d}"), |ui| {
+                if ui.button("Temporary inbox…").clicked() {
+                    ui.close();
+                    self.tab = Tab::Inbox;
+                }
                 if ui.button("HTML / EML — A").clicked() {
                     ui.close();
                     self.open(&ctx, 0, None)
@@ -278,7 +297,10 @@ impl App {
                     self.prefs.inspector = !self.prefs.inspector;
                 }
                 if ui.available_width() > 216. {
-                    ui.label("Offline   ·   Remote images blocked");
+                    ui.label(format!(
+                        "{}   ·   Remote images blocked",
+                        self.inbox.status()
+                    ));
                     ui.colored_label(GREEN, "●");
                 }
             });
@@ -303,6 +325,9 @@ impl App {
                 });
             });
             ui.add_space(3.);
+            if row(ui, "\u{e896}", &self.inbox.label(), self.tab == Tab::Inbox) {
+                self.tab = Tab::Inbox;
+            }
             CollapsingHeader::new(strong("Newsletters"))
                 .default_open(true)
                 .show(ui, |ui| {
@@ -386,6 +411,9 @@ impl App {
             }
         }
         let key = |k| ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, k));
+        if key(Key::M) {
+            self.tab = Tab::Inbox;
+        }
         if key(Key::O) {
             self.open(ctx, 0, None)
         }
@@ -425,6 +453,7 @@ impl App {
                 Tab::Mime => Tab::Assets,
                 Tab::Assets => Tab::Variants,
                 Tab::Variants => Tab::Evidence,
+                Tab::Evidence => Tab::Inbox,
                 _ => Tab::Clients,
             };
         }
@@ -482,7 +511,10 @@ impl App {
                         ui.label(format!("Line {line}"));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        small(ui, "Offline  ·  Remote images blocked");
+                        small(
+                            ui,
+                            format!("{}  ·  Remote images blocked", self.inbox.status()),
+                        );
                         ui.separator();
                         small(
                             ui,
@@ -499,7 +531,7 @@ impl App {
             });
         self.settings_ui(ctx);
         Window::new("About MailDeck").open(&mut self.about).default_width(390.).show(ctx, |ui| {
-            ui.label("MailDeck 0.2   /   Offline newsletter QA");
+            ui.label("MailDeck 0.3   /   Newsletter QA");
             ui.separator();
             ui.label("Simulations use a simplified vertical layout with inline styles and viewport presets. Classic Outlook approximates button fallback. Dark mode approximates color inversion. Tables, media queries and client-specific engines are not reproduced.");
             ui.label("Imported screenshots are supplied by you. They are not independently verified.");

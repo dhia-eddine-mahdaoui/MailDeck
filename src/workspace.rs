@@ -114,6 +114,7 @@ impl App {
         }
         let canvas = matches!(self.tab, Tab::Clients | Tab::Variants);
         CentralPanel::default().frame(if canvas { Frame::new().fill(if self.prefs.dark { Color32::from_rgb(52, 54, 56) } else { Color32::from_gray(221) }).inner_margin(7) } else { frame() }).show(ctx, |ui| match self.tab {
+            Tab::Inbox=>self.inbox_ui(ui),
             Tab::Clients => self.canvas(ui, false),
             Tab::Variants if compare => self.canvas(ui, true),
             Tab::Variants => {

@@ -182,6 +182,7 @@ impl App {
                         }
                         2 => {
                             ui.label("Remote images stay blocked.");
+                            ui.label("The optional temporary inbox contacts Mail.tm only after you create an address. It never uploads local documents.");
                             small(ui, "MailDeck reads messages and screenshots locally. The preview does not run scripts or request external images.");
                             ui.add_space(10.);
                             ui.label("Recent files");
@@ -220,7 +221,18 @@ impl App {
                         }
                         _ => {
                             Grid::new("settings_shortcuts").spacing([20., 5.]).show(ui, |ui| {
-                                for (key, action) in [("Ctrl + O", "Import message A"), ("Ctrl + E", "Export report"), ("Ctrl + F", "Search source"), ("Ctrl + R", "Recheck"), ("F6", "Cycle views"), ("F11", "Toggle fullscreen"), ("Ctrl + B", "Toggle Explorer"), ("Ctrl + I", "Toggle Inspector"), ("Ctrl + J", "Toggle issues")] {
+                                for (key, action) in [
+                                    ("Ctrl + M", "Temporary inbox"),
+                                    ("Ctrl + O", "Import message A"),
+                                    ("Ctrl + E", "Export report"),
+                                    ("Ctrl + F", "Search source"),
+                                    ("Ctrl + R", "Recheck"),
+                                    ("F6", "Cycle views"),
+                                    ("F11", "Toggle fullscreen"),
+                                    ("Ctrl + B", "Toggle Explorer"),
+                                    ("Ctrl + I", "Toggle Inspector"),
+                                    ("Ctrl + J", "Toggle issues"),
+                                ] {
                                     ui.monospace(key);
                                     ui.label(action);
                                     ui.end_row();
