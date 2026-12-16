@@ -155,6 +155,18 @@ impl Drop for Images {
     }
 }
 impl Images {
+    #[cfg(test)]
+    pub fn seed_test_image(&mut self, ctx: &Context, url: &str) {
+        self.consented = true;
+        self.textures.insert(
+            url.into(),
+            ctx.load_texture(
+                "test",
+                ColorImage::filled([2, 2], eframe::egui::Color32::WHITE),
+                TextureOptions::LINEAR,
+            ),
+        );
+    }
     pub fn visible(&self) -> Option<&HashMap<String, TextureHandle>> {
         self.enabled.then_some(&self.textures)
     }
