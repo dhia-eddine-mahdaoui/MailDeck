@@ -101,21 +101,22 @@ pub fn write() {
                 });
             }
         }
-        if k > 0 && k < 9 {
-            click(&mut out, at + 0.86, 0.062, k as u32);
-        }
     }
-    for i in 0..15 {
+    for i in 0..50 {
         click(
             &mut out,
-            19.32 + 0.057 * i as f32 + 0.022 * rnd(i),
-            0.044 + 0.035 * rnd(i + 50),
+            16.65 + 0.052 * i as f32 + 0.012 * rnd(i),
+            0.026 + 0.028 * rnd(i + 50),
             i + 31,
-        )
+        );
     }
-    for t in [23.25, 32.38, 37.11, 39.93] {
+    for t in [
+        4.34, 6.23, 9.12, 12.05, 13.72, 19.5, 21.3, 24.8, 28.6, 31.5, 35.5, 37.75,
+    ] {
+        click(&mut out, t, 0.14, (t * 100.) as u32);
+    }
+    for t in [9.12, 21.3, 28.6, 32.6, 35.5, 38.25] {
         bell(&mut out, t, 86., 0.023, -0.3);
-        click(&mut out, t, 0.092, (t * 100.) as u32)
     }
     // Four asymmetric reflection taps with gentle cross-channel feedback.
     for (tap, g) in [
@@ -131,7 +132,7 @@ pub fn write() {
             out[i][1] += prev[0] * g;
         }
     }
-    let mut w = BufWriter::new(File::create("target/motion/sound.raw").unwrap());
+    let mut w = BufWriter::new(File::create("target/action/sound.raw").unwrap());
     for (i, lr) in out.into_iter().enumerate() {
         let t = i as f32 / SR as f32;
         let env = smooth((43. - t) / 1.3) * smooth(t / 0.095);

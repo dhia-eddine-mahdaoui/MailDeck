@@ -8,11 +8,13 @@ Rust &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; Offline by default &nbsp; · 
 
 [Watch the 43-second walkthrough](docs/media/maildeck.mp4) &nbsp; / &nbsp; [Quick start](#quick-start) &nbsp; / &nbsp; [Connect Claude Code](docs/mcp.md) &nbsp; / &nbsp; [User guide](docs/guide.md)
 
-[![MailDeck finds white event text disappearing without a gradient. A solid fill restores the time in both previews.](docs/media/maildeck.gif)](docs/media/maildeck.mp4)
+[![MailDeck opens line 8. A simulated Claude Code session fixes the gradient issue and retests the email.](docs/media/maildeck.gif)](docs/media/maildeck.mp4)
 
 </div>
 
 ## Can you still read the showtime?
+
+The walkthrough shows MailDeck jumping to the affected source, followed by a simulated Claude Code session using the local MCP results.
 
 The [Signal newsletter](examples/signal.html) puts white lettering on a dark gradient. Remove that effect and the lettering lands on cream. MailDeck flags the table cell on line 8 and shows the failure beside the original layout. The [corrected email](examples/signal-fixed.html) uses a solid navy fill. The included browser test verifies the changed pixels and checks that both layouts now match.
 
