@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest"><strong>Download for Windows x64</strong></a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="#follow-the-bug">Walkthrough</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md">Claude Code &amp; MCP</a> &nbsp; · &nbsp;
@@ -51,6 +52,11 @@ The simulated Claude Code session uses real MailDeck findings and local previews
 
 MailDeck is a native Rust app for **Windows x64**. Local inspection works without an account, API key or domain.
 
+[Download the Windows x64 ZIP](https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest), extract it and open `maildeck.exe`. Drop `examples/signal.html` into the window to try the steps below. Automatic previews require Edge or Chrome. The portable build is unsigned.
+
+<details>
+<summary>Build from source</summary>
+
 Install [Git](https://git-scm.com/download/win), [Rust via rustup](https://rustup.rs/) and the [Visual Studio C++ build tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). Use Edge or Chrome for automatic previews. The repo pins Rust 1.91.0.
 
 ```powershell
@@ -59,6 +65,8 @@ cd MailDeck
 cargo build --release --locked
 .\target\release\maildeck.exe .\examples\signal.html
 ```
+
+</details>
 
 1. **Compare.** Select **Gmail web** and **New Outlook**. Look beneath the orange headline.
 2. **Inspect.** Click **Issues** → **Outlook may lose a gradient or shadow** → **Open source**.
