@@ -1,0 +1,16 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dhia-eddine-mahdaoui/maildeck",
+  "title": "MailDeck",
+  "description": "Newsletter QA on Windows: find HTML email rendering bugs, preview as Gmail and Outlook show it.",
+  "repository": { "url": "https://github.com/dhia-eddine-mahdaoui/MailDeck", "source": "github" },
+  "version": "0.8.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/download/v0.8.0/maildeck-0.8.0-windows-x64.mcpb",
+      "fileSha256": "f5fe48f5ea3277b2e0a96b537891370ffce79ab7618eba60d902243f1be92e23",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
