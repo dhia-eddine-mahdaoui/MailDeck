@@ -4,12 +4,12 @@
   "title": "MailDeck",
   "description": "Newsletter QA on Windows: find HTML email rendering bugs, preview as Gmail and Outlook show it.",
   "repository": { "url": "https://github.com/dhia-eddine-mahdaoui/MailDeck", "source": "github" },
-  "version": "0.8.0",
+  "version": "0.8.1",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/download/v0.8.0/maildeck-0.8.0-windows-x64.mcpb",
-      "fileSha256": "f5fe48f5ea3277b2e0a96b537891370ffce79ab7618eba60d902243f1be92e23",
+      "identifier": "https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/download/v0.8.1/maildeck-0.8.1-windows-x64.mcpb",
+      "fileSha256": "1456162718123fce6526005421aae81f031b3d54288e05a95a62f35cf69d193b",
       "transport": { "type": "stdio" }
     }
   ]
