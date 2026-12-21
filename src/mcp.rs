@@ -14,7 +14,7 @@ const PROFILES: [&str; 5] = [
 ];
 
 fn tools() -> V {
-    let flags = json!({"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false});
+    let flags = json!({"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false});
     json!({"tools":[
         {
             "name":"inspect_email",
