@@ -94,6 +94,8 @@ claude mcp add --transport stdio --scope local maildeck -- "$exe" --mcp
 claude mcp list
 ```
 
+Claude Desktop and other apps that install MCP bundles can skip the build: download `maildeck-….mcpb` from the [latest release](https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest) and open it. MailDeck is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.dhia-eddine-mahdaoui/maildeck) as `io.github.dhia-eddine-mahdaoui/maildeck`.
+
 Try this on the included fixture.
 
 > Check examples/signal.html with MailDeck. Compare the event time in gmail_web and outlook_fallback. Fix the contrast in a copy, then rerun both checks and show me the results.

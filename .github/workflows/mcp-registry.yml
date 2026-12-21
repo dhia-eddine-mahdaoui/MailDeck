@@ -1,0 +1,36 @@
+# Publishes server.json to the official MCP Registry (registry.modelcontextprotocol.io).
+# After a release: pack the .mcpb, attach it to the release, update the version, URL and
+# fileSha256 in server.json, push, then run this workflow from the Actions tab.
+name: MCP Registry
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.41
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@v3
+      - name: Install mcp-publisher (pinned, signature checked)
+        run: |
+          F=mcp-publisher_linux_amd64.tar.gz
+          U=https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION
+          curl -fsSLO "$U/$F" && curl -fsSLO "$U/$F.sigstore.json"
+          cosign verify-blob --bundle "$F.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$F"
+          tar xzf "$F" mcp-publisher
+      - name: Check the bundle matches server.json
+        run: |
+          URL=$(jq -r '.packages[0].identifier' server.json)
+          WANT=$(jq -r '.packages[0].fileSha256' server.json)
+          GOT=$(curl -fsSL "$URL" | sha256sum | cut -d' ' -f1)
+          [ "$GOT" = "$WANT" ] || { echo "sha256 of $URL is $GOT, server.json says $WANT"; exit 1; }
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
