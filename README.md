@@ -54,6 +54,13 @@ MailDeck is a native Rust app for **Windows x64**. Local inspection works withou
 
 [Download the Windows x64 ZIP](https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest), extract it and open `maildeck.exe`. Drop `examples/signal.html` into the window to try the steps below. Automatic previews require Edge or Chrome. The portable build is unsigned.
 
+Or install it with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add dhia https://github.com/dhia-eddine-mahdaoui/scoop-bucket
+scoop install dhia/maildeck
+```
+
 <details>
 <summary>Build from source</summary>
 
