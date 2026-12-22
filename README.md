@@ -93,7 +93,13 @@ Ready for your own test? Drop a UTF-8 HTML file or a saved `.eml` onto the windo
 
 ## Use MailDeck from your editor
 
-The same executable runs a local [Model Context Protocol server](docs/mcp.md). With Claude Code installed, register it from the repository root after building.
+The same executable runs a local [Model Context Protocol server](docs/mcp.md). With Claude Code, register the installed app. If you used Scoop:
+
+```powershell
+claude mcp add --transport stdio --scope user maildeck -- "$(scoop prefix maildeck)\maildeck.exe" --mcp
+```
+
+If you downloaded the ZIP, use the full path to your `maildeck.exe` instead. From a source build, run this in the repository root:
 
 ```powershell
 $exe = (Resolve-Path .\target\release\maildeck.exe).Path
@@ -101,7 +107,7 @@ claude mcp add --transport stdio --scope local maildeck -- "$exe" --mcp
 claude mcp list
 ```
 
-Claude Desktop and other apps that install MCP bundles can skip the build: download `maildeck-….mcpb` from the [latest release](https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest) and open it. MailDeck is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.dhia-eddine-mahdaoui/maildeck) as `io.github.dhia-eddine-mahdaoui/maildeck`.
+In Claude Desktop and other apps that install MCP bundles, download `maildeck-….mcpb` from the [latest release](https://github.com/dhia-eddine-mahdaoui/MailDeck/releases/latest) and open it. MailDeck is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.dhia-eddine-mahdaoui/maildeck) as `io.github.dhia-eddine-mahdaoui/maildeck`.
 
 Try this on the included fixture.
 
